@@ -18,8 +18,8 @@
 //! statements. The TypeScript seam keeps a statement mutex on top, so two write
 //! transactions still cannot interleave on that single connection.
 
-use sqlx::sqlite::SqlitePoolOptions;
 use sqlx::sqlite::SqliteConnectOptions;
+use sqlx::sqlite::SqlitePoolOptions;
 use tauri::State;
 use tauri_plugin_sql::{DbInstances, DbPool};
 
