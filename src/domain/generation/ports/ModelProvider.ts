@@ -13,7 +13,7 @@
  * - A message carries parts, not a text string: images and tool results need a
  *   structured carrier and the wire formats differ per vendor.
  * - `ChatMessage.role` is only user or assistant. A tool result is a part of
- *   the next user message; the adapters flatten it for their vendor.
+ *   the next user message; adapters reconstruct native call/result pairs.
  */
 
 export interface ToolSchema {
@@ -37,11 +37,18 @@ export interface ChatMessage {
 export type ContentPart =
   | { readonly kind: 'text'; readonly text: string }
   | { readonly kind: 'image'; readonly mimeType: string; readonly base64: string }
-  | { readonly kind: 'toolResult'; readonly toolName: string; readonly content: string }
+  | {
+      readonly kind: 'toolResult'
+      readonly toolName: string
+      readonly content: string
+      /** The replay pair belongs to one tool round and is not persisted as user text. */
+      readonly argsJson?: string
+      readonly callId?: string
+    }
 
 export type ModelChunk =
   | { readonly type: 'text'; readonly textDelta: string }
-  | { readonly type: 'toolCall'; readonly name: string; readonly argsJson: string }
+  | { readonly type: 'toolCall'; readonly name: string; readonly argsJson: string; readonly callId?: string }
   | { readonly type: 'usage'; readonly promptTokens: number; readonly completionTokens: number }
 
 export interface ModelProvider {

@@ -24,6 +24,7 @@ import {
   InMemorySecretStore,
 } from '../../../src/infrastructure/preview/inMemoryRepositories'
 import { ScriptedModelProvider } from '../../../src/infrastructure/preview/ScriptedModelProvider'
+import { StrongholdSecretStore } from '../../../src/infrastructure/security/StrongholdSecretStore'
 import { ModelCallError } from '../../../src/infrastructure/http/ProviderAdapters/errors'
 import { FixedClock, SequentialIdGenerator } from '../../support/fakeEnvironment'
 
@@ -54,7 +55,7 @@ function validInput() {
   return {
     name: '我的模型服务',
     kind: 'openai-compatible',
-    baseUrl: 'https://api.example.com/v1',
+    baseUrl: 'https://api.openai.com/v1',
     modelId: 'gpt-test',
     apiKey: 'secret-key-value',
   }
@@ -67,7 +68,7 @@ describe('saveProvider', () => {
     expect(saved.config).toMatchObject({
       name: '我的模型服务',
       kind: 'openai-compatible',
-      baseUrl: 'https://api.example.com/v1',
+      baseUrl: 'https://api.openai.com/v1',
       modelId: 'gpt-test',
       secretRef: providerSecretRef(saved.config.id),
       isActive: true,
@@ -100,7 +101,7 @@ describe('saveProvider', () => {
       id: first.config.id,
       name: '改名后的服务',
       kind: 'openai-compatible',
-      baseUrl: 'https://api.example.com/v1',
+      baseUrl: 'https://api.openai.com/v1',
       modelId: 'gpt-test-2',
     })
 
@@ -132,6 +133,35 @@ describe('saveProvider', () => {
       baseUrl: 'http://localhost:11434/v1',
     })
     expect(saved.config.baseUrl).toBe('http://localhost:11434/v1')
+  })
+
+  it.each([
+    'https://example.org/v1',
+    'https://api.openai.com/v1?key=test',
+    'https://api.openai.com/v1#secret',
+    'http://localhost:9999/v1',
+    'http://127.0.0.1:11434/other',
+    'http://localhost.example.com:11434/v1',
+    'https://api.anthropic.com',
+  ])('rejects non-scoped or mismatched destinations: %s', async (baseUrl) => {
+    await expect(saveProvider(deps, { ...validInput(), baseUrl })).rejects.toMatchObject({ code: 'invalidSettings' })
+    expect(await providers.listAll()).toHaveLength(0)
+  })
+
+  it('uses the selected provider and rolls back a failed credential rotation', async () => {
+    const first = await saveProvider(deps, validInput())
+    const next = await saveProvider(deps, {
+      ...validInput(), baseUrl: 'https://api.deepseek.com', modelId: 'deepseek-flash',
+      storage: 'session', activate: true,
+    })
+    expect((await providers.findActive())?.id).toBe(next.config.id)
+    expect((await settings.read())?.activeProviderId).toBe(next.config.id)
+    expect((await providers.findById(first.config.id))?.isActive).toBe(false)
+    providers.upsert = async () => { throw new Error('database unavailable') }
+    await expect(saveProvider(deps, {
+      ...validInput(), id: first.config.id, apiKey: 'replacement',
+    })).rejects.toThrow('database unavailable')
+    expect(await secrets.load(first.config.secretRef)).toBe(validInput().apiKey)
   })
 
   it('refuses a blank name and an over-long model name', async () => {
@@ -232,6 +262,41 @@ describe('deleteProvider', () => {
 describe('testProviderConnection', () => {
   const factoryFor = (provider: ModelProvider): ProviderFactory => () => provider
 
+  it('tests an unsaved draft without writing any row or credential', async () => {
+    const result = await testProviderConnection(
+      { ...deps, createProvider: (config, key) => {
+        expect(config.modelId).toBe('gpt-test')
+        expect(key).toBe(validInput().apiKey)
+        return successProvider()
+      } },
+      { draft: validInput() },
+    )
+    expect(result.ok).toBe(true)
+    expect(await providers.listAll()).toHaveLength(0)
+    expect(await secrets.load('provider:probe')).toBeNull()
+  })
+
+  it('allows a keyless loopback probe, but an empty stream is a failed test', async () => {
+    const result = await testProviderConnection({
+      ...deps,
+      createProvider: (_config, key) => {
+        expect(key).toBe('')
+        return new ScriptedModelProvider({ script: [] })
+      },
+    }, { draft: { ...validInput(), baseUrl: 'http://127.0.0.1:8080/v1', apiKey: undefined } })
+    expect(result.ok).toBe(false)
+    expect(result.detail).toContain('文本')
+  })
+
+  it('refuses to replay an existing key to another allowed destination', async () => {
+    const saved = await saveProvider(deps, validInput())
+    const draft = { ...validInput(), id: saved.config.id, apiKey: undefined, baseUrl: 'https://api.deepseek.com' }
+    await expect(testProviderConnection({ ...deps, createProvider: factoryFor(successProvider()) }, { draft }))
+      .rejects.toMatchObject({ code: 'invalidSettings' })
+    await expect(saveProvider(deps, draft)).rejects.toMatchObject({ code: 'invalidSettings' })
+    expect((await providers.findById(saved.config.id))?.baseUrl).toBe(validInput().baseUrl)
+  })
+
   it('reports a successful probe with its latency', async () => {
     const saved = await saveProvider(deps, validInput())
     const result = await testProviderConnection(
@@ -310,6 +375,27 @@ function successProvider(): ModelProvider {
     script: [{ type: 'text', textDelta: 'pong' }],
   })
 }
+
+describe('credential lifetimes', () => {
+  it('keeps session keys across rebuilds, but never across windows or in a snapshot', async () => {
+    const sessionKeys = new Map<string, string>()
+    const options = { sessionKeys, password: '', snapshotPath: 'unused.hold' }
+    const ref = providerSecretRef('provider-1', 'session')
+    await new StrongholdSecretStore(options).store(ref, 'volatile')
+    expect(await new StrongholdSecretStore(options).load(ref)).toBe('volatile')
+    expect(await new StrongholdSecretStore({ ...options, sessionKeys: new Map() }).load(ref)).toBeNull()
+    await new StrongholdSecretStore(options).remove(ref)
+    expect(sessionKeys.size).toBe(0)
+  })
+
+  it('never creates a passwordless snapshot and lets a locked window work offline', async () => {
+    const store = new StrongholdSecretStore({ password: '', snapshotPath: 'unused.hold' })
+    const ref = providerSecretRef('provider-1', 'protected')
+    expect(await store.load(ref)).toBeNull()
+    await expect(store.store(ref, 'private')).rejects.toThrow('凭据库密码')
+    await expect(store.store(providerSecretRef('provider-1'), 'private')).rejects.toThrow('凭据库密码')
+  })
+})
 
 describe('the saved provider row', () => {
   it('round-trips through the repository without losing the flags', async () => {
