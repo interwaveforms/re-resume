@@ -22,11 +22,8 @@
 
 import { useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
-import {
-  PANEL_WIDTH_MAX,
-  PANEL_WIDTH_MIN,
-  PANEL_WIDTH_NARROW_MAX,
-} from '../../domain/settings/AppSettings'
+import { PANEL_WIDTH_MIN } from '../../domain/settings/AppSettings'
+import { Icon } from './components/Icon'
 import { IconButton } from './components/IconButton'
 import { TabList } from './components/Tabs'
 import { InfoPanel } from '../features/info/InfoPanel'
@@ -39,10 +36,16 @@ import {
 } from '../features/conversation/contextInjection'
 import { ResizeHandle } from './ResizeHandle'
 import type { LayoutTier } from './useLayoutTier'
-import { canSplitPanels, useViewportWidth } from './useLayoutTier'
 import { useShellStore } from './stores/shellStore'
 
 export interface PanelDockProps {
+  readonly layout: {
+    readonly width: number
+    readonly maximum: number
+    readonly minimum: number
+    readonly split: boolean
+    readonly splitWidth: number
+  }
   readonly tier: LayoutTier
   readonly focused: boolean
   readonly activeTab: PanelKind
@@ -61,8 +64,14 @@ const PANEL_TITLES: Readonly<Record<PanelKind, string>> = {
   info: '简历信息',
 }
 
-/** Below this width two panes would each fall under their own minimum. */
-const TWO_PANE_MIN_WIDTH = PANEL_WIDTH_MIN * 2
+function DockTitle({ kind }: { readonly kind: PanelKind }) {
+  return (
+    <h2 className="dock-title">
+      <Icon name={kind === 'info' ? 'id-card' : 'pen'} />
+      {PANEL_TITLES[kind]}
+    </h2>
+  )
+}
 
 function panelBody(kind: PanelKind) {
   return kind === 'resume' ? (
@@ -94,7 +103,7 @@ function DockPane({ kind, split, ratio, tabs, onClose }: {
     >
       {split ? (
         <header className="dock-head">
-          <h2 className="dock-title">{title}</h2>
+          <DockTitle kind={kind} />
           <IconButton icon="close" label={`关闭${title}`} size="small" onClick={onClose} />
         </header>
       ) : null}
@@ -112,8 +121,8 @@ function DockPane({ kind, split, ratio, tabs, onClose }: {
 
 /**
  * The divider between the two panes. The split is a view preference of the
- * current window, not a stored setting, so it starts at the middle and lives
- * as long as the window does.
+ * current window, not a stored setting. Focus mode gives the editor extra
+ * room until the user chooses a split. Double-clicking restores equal panes.
  */
 function SplitDivider({
   ratio,
@@ -124,7 +133,11 @@ function SplitDivider({
   readonly bounds: { readonly minimum: number; readonly maximum: number }
   readonly onChange: (ratio: number) => void
 }) {
-  const drag = useRef<{ readonly pointerId: number; readonly rect: DOMRect } | null>(null)
+  const drag = useRef<{
+    readonly pointerId: number
+    readonly rect: DOMRect
+    readonly initialRatio: number
+  } | null>(null)
 
   const ratioAt = (clientX: number, rect: DOMRect): number => {
     const raw = rect.width === 0 ? 0.5 : (clientX - rect.left) / rect.width
@@ -136,8 +149,9 @@ function SplitDivider({
     const split = event.currentTarget.closest<HTMLElement>('.panel-split')
     if (split === null) return
     event.preventDefault()
+    event.currentTarget.focus()
     event.currentTarget.setPointerCapture(event.pointerId)
-    drag.current = { pointerId: event.pointerId, rect: split.getBoundingClientRect() }
+    drag.current = { pointerId: event.pointerId, rect: split.getBoundingClientRect(), initialRatio: ratio }
   }
 
   const onPointerMove = (event: PointerEvent<HTMLDivElement>): void => {
@@ -146,20 +160,27 @@ function SplitDivider({
     onChange(ratioAt(event.clientX, state.rect))
   }
 
-  const onPointerUp = (): void => {
+  const cancelDrag = (): void => {
+    if (drag.current === null) return
+    onChange(drag.current.initialRatio)
     drag.current = null
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.key === 'Escape' && drag.current !== null) {
+      event.preventDefault()
+      cancelDrag()
+      return
+    }
     const step = event.shiftKey ? 0.08 : 0.02
-    if (event.key === 'ArrowLeft') {
-      event.preventDefault()
-      onChange(Math.max(bounds.minimum, ratio - step))
+    switch (event.key) {
+      case 'Home': onChange(bounds.minimum); break
+      case 'End': onChange(bounds.maximum); break
+      case 'ArrowLeft': onChange(Math.max(bounds.minimum, ratio - step)); break
+      case 'ArrowRight': onChange(Math.min(bounds.maximum, ratio + step)); break
+      default: return
     }
-    if (event.key === 'ArrowRight') {
-      event.preventDefault()
-      onChange(Math.min(bounds.maximum, ratio + step))
-    }
+    event.preventDefault()
   }
 
   return (
@@ -174,37 +195,29 @@ function SplitDivider({
       tabIndex={0}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerUp}
+      title="拖动调整分栏，双击等分"
+      onPointerUp={() => { drag.current = null }}
+      onPointerCancel={cancelDrag}
+      onLostPointerCapture={cancelDrag}
+      onDoubleClick={() => onChange(0.5)}
       onKeyDown={onKeyDown}
     />
   )
 }
 
-export function PanelDock({ tier, focused, activeTab, onTabChange }: PanelDockProps) {
+export function PanelDock({ tier, layout, focused, activeTab, onTabChange }: PanelDockProps) {
   const rightPanel = useShellStore((state) => state.rightPanel)
-  const rightWidth = useShellStore((state) => state.rightWidth)
   const setRightWidth = useShellStore((state) => state.setRightWidth)
   const setRightPanel = useShellStore((state) => state.setRightPanel)
   const togglePanel = useShellStore((state) => state.togglePanel)
-  const viewportWidth = useViewportWidth()
-
-  const [splitRatio, setSplitRatio] = useState(0.5)
+  const { width: dockWidth, minimum: resizeMinimum, maximum, split: splitView, splitWidth } = layout
+  const [splitRatio, setSplitRatio] = useState<number | null>(null)
   const open = rightPanel !== 'none'
-  const maximum = tier === 'wide' ? PANEL_WIDTH_MAX : PANEL_WIDTH_NARROW_MAX
-  const storedWidth = Math.min(rightWidth, maximum)
   const both = rightPanel === 'both'
-  // Both panes need enough window beside the conversation; below that the dock
-  // keeps one pane at a time behind the tabs and remembers which panel was last
-  // in front. The stored width is not rewritten, so closing one panel returns to
-  // the width the user chose.
-  const splitView = both && tier === 'wide' && canSplitPanels(viewportWidth)
-  const dockWidth = splitView ? Math.max(storedWidth, TWO_PANE_MIN_WIDTH) : storedWidth
-  const splitWidth = focused ? viewportWidth - 90 : dockWidth - 18
   const minimumRatio = Math.min(0.5, PANEL_WIDTH_MIN / Math.max(1, splitWidth))
   const bounds = { minimum: minimumRatio, maximum: 1 - minimumRatio }
-  const renderedRatio = Math.min(bounds.maximum, Math.max(bounds.minimum, splitRatio))
-  const resizeMinimum = splitView ? TWO_PANE_MIN_WIDTH : PANEL_WIDTH_MIN
+  const preferredRatio = splitRatio ?? (focused ? 0.6 : 0.5)
+  const renderedRatio = Math.min(bounds.maximum, Math.max(bounds.minimum, preferredRatio))
 
   const setActiveTab = (panel: PanelKind): void => {
     if (activeTab === 'info' && panel !== activeTab) requestInfoPanelClose(() => onTabChange(panel))
@@ -244,7 +257,7 @@ export function PanelDock({ tier, focused, activeTab, onTabChange }: PanelDockPr
                     className="tabs-list-dock"
                   />
                 ) : (
-                  <h2 className="dock-title">{PANEL_TITLES[rightPanel]}</h2>
+                  <DockTitle kind={rightPanel} />
                 )}
                 <IconButton icon="close" label="关闭面板" size="small" onClick={closeAll} />
               </header>

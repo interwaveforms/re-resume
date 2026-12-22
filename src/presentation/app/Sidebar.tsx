@@ -89,34 +89,37 @@ export function Sidebar({
       tabIndex={-1}
     >
       <div className="sidebar-brand">
-        {collapsed ? (
-          <button type="button" className="brand-toggle" aria-label="展开侧边栏" title="展开侧边栏" onClick={onToggleSidebar}>
-            <ResumeMark />
-            <Icon name="panel-left" size={18} />
-          </button>
-        ) : (
-          <>
-            <ResumeMark />
-            <span className="brand-name">ReResume</span>
-            <IconButton icon="panel-left" label="收起侧边栏" onClick={onToggleSidebar} />
-          </>
-        )}
+        {collapsed ? null : <ResumeMark />}
+        {collapsed ? null : <span className="brand-name">ReResume</span>}
+        <button
+          type="button"
+          className="brand-toggle"
+          aria-label={collapsed ? '展开侧边栏' : '收起侧边栏'}
+          title={collapsed ? '展开侧边栏' : '收起侧边栏'}
+          aria-expanded={!collapsed}
+          onClick={onToggleSidebar}
+        >
+          {collapsed ? <ResumeMark /> : null}
+          <Icon name="panel-left" size={18} />
+        </button>
       </div>
       <div className="sidebar-primary">
         <button
           type="button"
           className="sidebar-item sidebar-create"
-          aria-label="新建对话"
+          aria-label={collapsed ? '新建对话' : `新建对话 ${primaryModifierLabel()} N`}
           aria-keyshortcuts="Control+N Meta+N"
           title={collapsed ? '新建对话' : undefined}
           onClick={onNewConversation}
         >
           <Icon name="plus" size={18} />
-          {collapsed ? null : <span className="sidebar-item-label">新建对话</span>}
+          {collapsed ? null : (
+            <>
+              <span className="sidebar-item-label">新建对话</span>
+              <span className="sidebar-create-hint" aria-hidden="true">{primaryModifierLabel()} N</span>
+            </>
+          )}
         </button>
-        {collapsed ? null : (
-          <span className="sidebar-create-hint" aria-hidden="true">{primaryModifierLabel()} N</span>
-        )}
       </div>
       <nav className="sidebar-nav" aria-label="工作台视图">
         <p className="sidebar-section-label">{collapsed ? null : '工作空间'}</p>

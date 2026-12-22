@@ -14,7 +14,7 @@
  *   reason instead of letting a turn start that must fail.
  */
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useApplicationRebuild, useServices } from '../../app/ApplicationServicesProvider'
 import { Button } from '../../app/components/Button'
 import { Dialog } from '../../app/components/Dialog'
@@ -107,6 +107,26 @@ export function EmptyConversation() {
   const sampleDataSeeded = useSettingsStore((state) => state.settings.sampleDataSeeded)
   const [seeding, setSeeding] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const postingFields = useRef<HTMLDivElement>(null)
+  const [postingRequired, setPostingRequired] = useState(false)
+  const welcome = useRef<HTMLDivElement>(null)
+  const [stacked, setStacked] = useState(false)
+
+  useEffect(() => {
+    if (pasting) postingFields.current?.querySelector('textarea')?.focus()
+  }, [pasting])
+
+  // The dock can leave a narrow column even on a wide desktop. Switch all
+  // three actions to rows together, rather than orphaning the last one.
+  useEffect(() => {
+    const element = welcome.current
+    if (!element || typeof ResizeObserver !== 'function') return
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setStacked(entry.contentRect.width < 596)
+    })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
 
   const activeProvider =
     providers.find((entry) => entry.config.id === activeProviderId) ?? null
@@ -145,7 +165,11 @@ export function EmptyConversation() {
 
   const confirmJobDescription = async (): Promise<void> => {
     const text = jobPosting.trim()
-    if (text === '' && files.length === 0) return
+    if (text === '' && files.length === 0) {
+      setPostingRequired(true)
+      postingFields.current?.querySelector('textarea')?.focus()
+      return
+    }
     if (files.length > 0 && modelRefusesImages) return
     setSending(true)
     try {
@@ -174,6 +198,7 @@ export function EmptyConversation() {
       description: '用文字或截图说明岗位要求',
       onClick: () => {
         clearAttachmentError()
+        setPostingRequired(false)
         setPasting(true)
       },
     },
@@ -196,17 +221,27 @@ export function EmptyConversation() {
 
   return (
     <div className="conversation-empty">
-      <div className="welcome">
+      <div className="welcome" ref={welcome} data-stacked={stacked || undefined}>
         <div className="welcome-intro">
-          <svg className="welcome-pages" viewBox="0 0 98 78" fill="none" aria-hidden="true">
-            <g transform="rotate(-13 39 43)">
-              <rect x="16" y="11" width="46" height="59" rx="6" fill="var(--surface-raised)" stroke="var(--border-default)" />
-              <path d="M25 25h21M25 33h21M25 41h21M25 49h15" stroke="var(--border-strong)" strokeWidth="2" strokeLinecap="round" />
+          <svg className="welcome-pages" viewBox="0 0 112 96" fill="none" strokeLinecap="round" aria-hidden="true">
+            <g className="welcome-back-page">
+              <g transform="rotate(-14 44 52)">
+                <rect x="15" y="15" width="55" height="72" rx="6" fill="var(--accent-fill)" />
+                <path d="M24 26h26M24 32h18M24 47h26M24 53h26M24 59h26M24 65h22" stroke="var(--text-on-accent)" strokeWidth="2.5" opacity=".72" />
+              </g>
             </g>
-            <g transform="rotate(8 60 39)">
-              <rect x="35" y="7" width="46" height="60" rx="6" fill="var(--accent-fill)" />
-              <circle cx="48" cy="22" r="5" fill="var(--text-on-accent)" />
-              <path d="M59 20h13M59 25h8M44 37h28M44 44h28M44 51h17" stroke="var(--text-on-accent)" strokeWidth="2.6" strokeLinecap="round" />
+            <g transform="rotate(6 59 45)">
+              <path d="M36 6h37l14 14v56a6 6 0 0 1-6 6H36a6 6 0 0 1-6-6V12a6 6 0 0 1 6-6Z" fill="var(--surface-raised)" stroke="var(--border-default)" strokeWidth="1.5" />
+              <path d="M73 6v9a5 5 0 0 0 5 5h9" fill="var(--surface-sunken)" stroke="var(--border-default)" />
+              <circle cx="46" cy="24" r="8" fill="var(--accent-ring)" />
+              <circle cx="46" cy="22" r="3" fill="var(--accent-text)" />
+              <path d="M41 29a5.5 5.5 0 0 1 10 0" fill="var(--accent-text)" />
+              <path d="M59 23h14M39 40h16M39 60h11" stroke="var(--accent-text)" strokeWidth="3.5" />
+              <path d="M59 29h9M39 47h36M39 52h26M39 67h30M39 72h16" stroke="var(--border-strong)" strokeWidth="2" />
+            </g>
+            <g className="welcome-pencil">
+              <path d="m69 71 2-11 25-29q3-3 7 0l2 2q3 3 0 6L80 68Z" fill="var(--text-primary)" stroke="var(--surface-raised)" strokeWidth="2" strokeLinejoin="round" />
+              <path d="m72 63 5 4-6 2ZM93 36l8 7" stroke="var(--surface-raised)" fill="var(--surface-raised)" strokeWidth="1.5" />
             </g>
           </svg>
           <div>
@@ -223,7 +258,10 @@ export function EmptyConversation() {
               onClick={action.onClick}
             >
               <span className="quick-action-icon" aria-hidden="true">
-                <FeatureIcon name={action.icon} size={16} />
+                <FeatureIcon name={action.icon} size={18} />
+              </span>
+              <span className="quick-action-arrow" aria-hidden="true">
+                <FeatureIcon name="chevron-right" size={15} />
               </span>
               <span className="quick-action-copy">
                 <span className="quick-action-title">{action.title}</span>
@@ -266,6 +304,9 @@ export function EmptyConversation() {
         }}
       >
         <div
+          ref={postingFields}
+          className="job-posting-fields"
+          data-dragging={imageIntake.dragging || undefined}
           onPaste={imageIntake.onPaste}
           onDragEnter={imageIntake.onDragEnter}
           onDragOver={imageIntake.onDragOver}
@@ -274,6 +315,9 @@ export function EmptyConversation() {
         >
           <TextAreaField
             label="岗位描述"
+            error={postingRequired && jobPosting.trim() === '' && files.length === 0
+              ? '请填写岗位描述或上传岗位截图。'
+              : null}
             rows={files.length > 0 ? 4 : 8}
             value={jobPosting}
             placeholder="例如：负责前端页面开发，熟悉 React 与 TypeScript……也可以只上传截图。"

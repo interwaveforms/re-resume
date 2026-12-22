@@ -80,7 +80,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  useConversationStore.getState().connect(null)
+  act(() => useConversationStore.getState().connect(null))
 })
 
 describe('the restored transcript', () => {
@@ -204,8 +204,15 @@ describe('the composer', () => {
     await waitFor(() => expect(useRunStore.getState().started).toBe(true))
 
     const stop = await screen.findByRole('button', { name: /停止/ })
-    fireEvent.click(stop)
-    release()
+    const transcript = within(screen.getByRole('log', { name: '对话消息' }))
+    try {
+      expect(await transcript.findByText('正在生成回答')).toBeVisible()
+      stop.focus()
+      fireEvent.click(stop)
+      expect(input).toHaveFocus()
+    } finally {
+      release()
+    }
 
     expect((await screen.findAllByText('已取消')).length).toBeGreaterThan(0)
     await waitFor(() => expect(useRunStore.getState().status).toBe('idle'))
