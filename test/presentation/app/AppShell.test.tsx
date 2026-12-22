@@ -136,6 +136,23 @@ describe('AppShell', () => {
     expect(screen.getAllByRole('separator')).toHaveLength(2)
   })
 
+  it('supports the split divider limits and reset without changing the saved dock width', async () => {
+    setWindowWidth(1600)
+    const user = userEvent.setup({ delay: null })
+    await renderShellReady()
+    await user.click(screen.getByRole('button', { name: '简历创作' }))
+    await user.click(screen.getByRole('button', { name: '简历信息' }))
+    await user.click(screen.getByRole('button', { name: '专注编辑' }))
+    const divider = screen.getByRole('separator', { name: '调整面板分栏' })
+    fireEvent.keyDown(divider, { key: 'Home' })
+    expect(divider.getAttribute('aria-valuenow')).toBe(divider.getAttribute('aria-valuemin'))
+    fireEvent.keyDown(divider, { key: 'End' })
+    expect(divider.getAttribute('aria-valuenow')).toBe(divider.getAttribute('aria-valuemax'))
+    fireEvent.doubleClick(divider)
+    expect(divider).toHaveAttribute('aria-valuenow', '50')
+    expect(useShellStore.getState().rightWidth).toBe(400)
+  })
+
   it('keeps one pane behind the tabs when both are requested below the split floor', async () => {
     const user = userEvent.setup({ delay: null })
     await renderShellReady()
@@ -191,7 +208,7 @@ describe('AppShell', () => {
     const user = userEvent.setup({ delay: null })
     await renderShellReady()
 
-    await user.click(screen.getByRole('button', { name: '新建对话' }))
+    await user.click(screen.getByRole('button', { name: /^新建对话(?: |$)/ }))
 
     expect(useShellStore.getState().draftEpoch).toBe(1)
     // The draft replaces the stored transcript with the welcome region and puts
@@ -263,19 +280,43 @@ describe('AppShell', () => {
     await renderShellReady()
     await user.click(screen.getByRole('button', { name: '展开侧边栏' }))
     expect(screen.getByText('简历创作')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '收起侧边栏' }))
+    expect(screen.getByRole('button', { name: '收起侧边栏' })).toHaveFocus()
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('button', { name: '展开侧边栏' })).toHaveFocus()
     expect(useShellStore.getState().sidebarCollapsed).toBe(false)
     const search = screen.getByRole('button', { name: '搜索对话' })
     await user.click(search)
     const query = screen.getByRole('combobox', { name: '搜索对话标题' })
     fireEvent.change(query, { target: { value: '无匹配的标题' } })
     expect(screen.getByText(/没有找到匹配项/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '清空搜索' }))
+    expect(query).toHaveValue('')
+    expect(query).toHaveFocus()
+    expect(screen.getByRole('option', { name: /字节跳动/ })).toBeInTheDocument()
     fireEvent.keyDown(query, { key: 'Escape' })
     expect(search).toHaveFocus()
     await user.click(search)
     fireEvent.change(screen.getByRole('combobox'), { target: { value: '字节跳动' } })
     await user.click(screen.getByRole('option', { name: /字节跳动/ }))
     expect(await screen.findByRole('heading', { name: '为字节跳动前端岗位准备简历' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: '简历助手' })).toHaveFocus()
+  })
+
+  it('reserves reading space when the window narrows and restores the preferred dock width', async () => {
+    const user = userEvent.setup({ delay: null })
+    await renderShellReady()
+    await user.click(screen.getByRole('button', { name: '简历信息' }))
+    const edge = screen.getByRole('separator', { name: '调整面板宽度' })
+    act(() => setWindowWidth(1600))
+    fireEvent.keyDown(edge, { key: 'End' })
+    const savedWidth = useShellStore.getState().rightWidth
+    act(() => setWindowWidth(1240))
+    const clamped = Number(edge.getAttribute('aria-valuenow'))
+    expect(clamped).toBeLessThan(savedWidth)
+    expect(clamped).toBe(Number(edge.getAttribute('aria-valuemax')))
+    expect(useShellStore.getState().rightWidth).toBe(savedWidth)
+    act(() => setWindowWidth(1600))
+    expect(edge).toHaveAttribute('aria-valuenow', String(savedWidth))
   })
 
   it('changes the layout tier when the window is resized', async () => {
@@ -301,6 +342,17 @@ describe('AppShell', () => {
     expect(screen.getByRole('textbox', { name: '搜索个人信息' })).toHaveValue('姓名')
     await user.click(screen.getByRole('button', { name: '关闭简历创作' }))
     expect(screen.getByRole('textbox', { name: '搜索个人信息' })).toHaveValue('姓名')
+  })
+
+  it('does not steal focus back from the composer when a compact drawer returns context', async () => {
+    setWindowWidth(960)
+    const user = userEvent.setup({ delay: null })
+    await renderShellReady()
+    await user.click(screen.getByRole('button', { name: '简历信息' }))
+    await screen.findByRole('textbox', { name: '搜索个人信息' })
+    act(() => useConversationStore.getState().requestComposerFocus())
+    expect(useShellStore.getState().rightPanel).toBe('none')
+    expect(screen.getByRole('textbox', { name: '输入消息' })).toHaveFocus()
   })
 
   it('restores compact drawer focus and supports keyboard-only dock resizing', async () => {

@@ -12,7 +12,8 @@
  *   draft when none is left.
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
+import { useInlineRename } from './hooks'
 import { Dialog } from '../../app/components/Dialog'
 import { Icon } from '../../app/components/Icon'
 import { IconButton } from '../../app/components/IconButton'
@@ -170,28 +171,10 @@ interface ConversationRowProps {
 function ConversationRow({ conversation, active, onOpen, onDelete }: ConversationRowProps) {
   const renameConversation = useConversationStore((state) => state.renameConversation)
   const togglePinned = useConversationStore((state) => state.togglePinned)
-  const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState(conversation.title)
-  const inputRef = useRef<HTMLInputElement>(null)
-
-  useEffect(() => {
-    if (!editing) return
-    inputRef.current?.focus()
-    inputRef.current?.select()
-  }, [editing])
-
-  const beginRename = (): void => {
-    setDraft(conversation.title)
-    setEditing(true)
-  }
-
-  const commit = (): void => {
-    if (!editing) return
-    setEditing(false)
-    const next = draft.trim()
-    if (next === '' || next === conversation.title) return
-    void renameConversation(conversation.id, next)
-  }
+  const { editing, draft, setDraft, titleRef, inputRef, onKeyDown, start, commit } = useInlineRename(
+    conversation.title,
+    (next) => renameConversation(conversation.id, next),
+  )
 
   return (
     <li
@@ -211,24 +194,13 @@ function ConversationRow({ conversation, active, onOpen, onDelete }: Conversatio
           aria-label="会话标题"
           maxLength={60}
           onChange={(event) => setDraft(event.target.value)}
-          onBlur={commit}
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return
-            if (event.key === 'Enter') {
-              event.preventDefault()
-              commit()
-              return
-            }
-            if (event.key === 'Escape') {
-              event.preventDefault()
-              setDraft(conversation.title)
-              setEditing(false)
-            }
-          }}
+          onBlur={() => { void commit() }}
+          onKeyDown={onKeyDown}
         />
       ) : (
         <button
           type="button"
+          ref={titleRef}
           className="conversation-row-open"
           aria-current={active ? 'true' : undefined}
           onClick={onOpen}
@@ -263,7 +235,7 @@ function ConversationRow({ conversation, active, onOpen, onDelete }: Conversatio
           label="重命名对话"
           size="small"
           showTooltip={false}
-          onClick={beginRename}
+          onClick={start}
         />
         <IconButton
           icon="close"

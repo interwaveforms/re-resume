@@ -55,10 +55,11 @@
 
 .info-nav {
   display: flex;
-  flex: 0 0 168px;
+  flex: 0 0 clamp(152px, 18%, 208px);
   flex-direction: column;
+  min-width: 0;
   min-height: 0;
-  padding: var(--space-2) 6px var(--space-2);
+  padding: var(--space-3) var(--space-2) var(--space-2);
   background: var(--surface-sidebar);
   border-right: 1px solid var(--border-subtle);
 }
@@ -92,8 +93,9 @@
   gap: var(--space-2);
   width: 100%;
   min-width: 0;
-  height: calc(28px * var(--ui-scale) * var(--density));
+  min-height: max(28px, var(--control-height-lg));
   padding: 0 8px;
+  outline-offset: -2px;
   border-radius: var(--radius-sm);
   color: var(--text-secondary);
   font-size: var(--text-size-base);
@@ -111,8 +113,9 @@
 .info-nav-item-active,
 .info-nav-item-active:hover {
   background: var(--surface-selected);
-  color: var(--text-primary);
-  box-shadow: inset 2px 0 0 var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 
 .info-nav-label {
@@ -125,13 +128,18 @@
 
 .info-nav-count {
   flex-shrink: 0;
-  color: var(--text-tertiary);
+  min-width: 1.6em;
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  color: var(--text-secondary);
   font-size: var(--text-size-xs);
   font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 
 .info-nav-count-zero {
-  opacity: 0.6;
+  background: transparent;
+  color: var(--text-tertiary);
 }
 
 .info-nav-section {
@@ -177,15 +185,15 @@
 .info-compact-head {
   display: flex;
   flex-shrink: 0;
-  align-items: flex-end;
+  align-items: center;
   gap: 6px;
-  padding: var(--space-2) 10px var(--space-2);
-  border-bottom: 1px solid var(--border-subtle);
+  padding: var(--space-3) var(--space-3) var(--space-2);
 }
 
 .info-compact-head .info-module-picker {
   flex: 1;
-  align-items: flex-end;
+  min-width: 0;
+  align-items: center;
   padding: 0;
   border-bottom: none;
 }
@@ -206,11 +214,12 @@
 
 .info-list-pane {
   display: flex;
-  flex: 0 0 252px;
+  flex: 0 0 clamp(234px, 26%, 336px);
   flex-direction: column;
   min-width: 0;
   min-height: 0;
   border-right: 1px solid var(--border-subtle);
+  background: var(--surface-conversation);
 }
 
 .info-list-head {
@@ -258,7 +267,7 @@
   flex-shrink: 0;
   align-items: center;
   gap: 6px;
-  padding: 0 10px 8px;
+  padding: 0 var(--space-3) var(--space-3);
 }
 
 .info-search-field {
@@ -305,13 +314,15 @@
   flex-direction: column;
   min-height: 0;
   overflow: hidden auto;
-  padding: 2px 6px 8px;
+  padding: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+  scroll-padding: var(--space-2) 0;
 }
 
 .info-entry-list {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: var(--space-1);
 }
 
 .info-entry {
@@ -346,11 +357,12 @@
 .info-entry-button {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 3px;
   width: 100%;
   min-width: 0;
-  padding: 7px 10px;
-  border-radius: var(--radius-sm);
+  min-height: 36px;
+  padding: 9px var(--space-3);
+  border-radius: var(--radius-md);
   color: inherit;
   text-align: left;
   transition:
@@ -393,7 +405,7 @@
 
 .info-entry-sub {
   overflow: hidden;
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
   font-size: var(--text-size-xs);
   line-height: 1.45;
   text-overflow: ellipsis;
@@ -425,10 +437,13 @@
   position: absolute;
   top: 50%;
   right: 4px;
-  display: none;
+  display: flex;
   align-items: center;
   gap: 0;
   padding: 1px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duration-fast) var(--ease-standard);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
   background: var(--surface-raised);
@@ -438,7 +453,8 @@
 
 .info-entry:hover .info-entry-actions,
 .info-entry:focus-within .info-entry-actions {
-  display: flex;
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .info-entry[data-agent-touched] {
@@ -500,9 +516,9 @@
 .info-editor-head {
   display: flex;
   flex-shrink: 0;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--space-2);
-  padding: 10px 12px;
+  padding: var(--space-3) var(--space-4);
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -543,7 +559,12 @@
   gap: var(--space-3);
   min-height: 0;
   overflow-y: auto;
-  padding: var(--space-3) var(--space-4) var(--space-5);
+  padding: var(--space-4) var(--space-4) var(--space-6);
+  scroll-padding: var(--space-4) 0;
+}
+
+.info-narrow-detail .info-editor {
+  animation: fade-in var(--duration-base) var(--ease-enter);
 }
 
 .info-form {
@@ -551,13 +572,15 @@
   flex-direction: column;
   gap: 14px;
   width: 100%;
-  max-width: 560px;
+  max-width: 680px;
+  margin: 0 auto;
 }
 
+/* Date fields need room for the year, month and optional present-day toggle. */
 .info-field-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13em), 1fr));
+  gap: var(--space-3);
 }
 
 .info-bool-field {
@@ -662,6 +685,19 @@
 
 .info-editor-status-dirty {
   color: var(--status-warning);
+  font-weight: 500;
+}
+
+.info-editor-status-dirty::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  vertical-align: middle;
+  background: currentcolor;
+  border-radius: 50%;
+  animation: fade-in var(--duration-base) var(--ease-enter);
 }
 
 .info-editor-foot-actions {
@@ -686,12 +722,16 @@
 
 /* Width tiers ------------------------------------------------------------ */
 
-.info-panel[data-info-tier='wide'] .info-nav {
-  flex-basis: 168px;
+.info-panel[data-info-tier='medium'] .info-list-pane {
+  flex-basis: clamp(224px, 42%, 268px);
 }
 
-.info-panel[data-info-tier='medium'] .info-list-pane {
-  flex-basis: 236px;
+.info-panel[data-info-tier='medium'] .info-search-hint {
+  display: none;
+}
+
+.info-panel[data-info-tier='medium'] .info-search-input {
+  padding-right: var(--control-height);
 }
 
 .info-panel[data-info-tier='narrow'] .info-list-pane {
@@ -998,7 +1038,8 @@
 @media (hover: none) {
   .info-entry-actions {
     position: static;
-    display: flex;
+    opacity: 1;
+    pointer-events: auto;
     justify-content: flex-end;
     gap: 2px;
     margin: 0 6px 4px auto;

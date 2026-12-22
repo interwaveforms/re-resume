@@ -25,7 +25,7 @@ interface CommandPaletteProps {
   readonly historyOnly: boolean
   readonly focused: boolean
   readonly collapsed: boolean
-  readonly onClose: () => void
+  readonly onClose: (run?: () => void) => void
   readonly onNewConversation: () => void
   readonly onConversation: (open: () => void) => void
   readonly onToggleFocus: () => void
@@ -84,10 +84,7 @@ export function CommandPalette(props: CommandPaletteProps) {
     document.getElementById(`${listId}-${selected}`)?.scrollIntoView?.({ block: 'nearest' })
   }, [listId, selected, query])
 
-  const choose = (command: Command): void => {
-    onClose()
-    command.run()
-  }
+  const choose = (command: Command): void => onClose(command.run)
   const title = historyOnly ? '搜索对话' : '命令面板'
   return (
     <div className="dialog-scrim command-scrim" role="presentation" onMouseDown={(event) => {
@@ -123,7 +120,21 @@ export function CommandPalette(props: CommandPaletteProps) {
               }
             }}
           />
-          <button type="button" className="kbd" aria-label="关闭" onClick={onClose}>Esc</button>
+          {query ? (
+            <button
+              type="button"
+              className="command-clear"
+              aria-label="清空搜索"
+              onClick={() => {
+                setQuery('')
+                setIndex(0)
+                input.current?.focus()
+              }}
+            >
+              <Icon name="close" size={15} />
+            </button>
+          ) : null}
+          <button type="button" className="kbd" aria-label="关闭" onClick={() => onClose()}>Esc</button>
         </div>
         <div className="command-list" id={listId} role="listbox" aria-label="搜索结果">
           {results.map((command, at) => (
@@ -144,7 +155,10 @@ export function CommandPalette(props: CommandPaletteProps) {
           ))}
         </div>
         {results.length === 0 ? <p role="status" className="command-empty">{needle ? '没有找到匹配项，试试其他关键词。' : '还没有对话记录。'}</p> : null}
-        <div className="command-hint">↑ ↓ 选择 · Enter 打开 · Esc 关闭</div>
+        <div className="command-hint">
+          <span>↑ ↓ 选择 · Enter 打开 · Esc 关闭</span>
+          {results.length > 0 ? <span>{selected + 1} / {results.length}</span> : null}
+        </div>
       </div>
     </div>
   )

@@ -60,23 +60,31 @@ export function Composer({ inputRef }: ComposerProps) {
   const composing = useRef(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const composerRef = useRef<HTMLDivElement>(null)
-  // The toolbar has four controls and a hint. When the conversation column is
-  // narrow (a dock can take most of the window), they cannot share one row
-  // without wrapping every character; the hint drops out and the controls wrap.
+  // The dock can leave a narrow thread even in a wide window. The keyboard
+  // hint yields first so the model and send controls stay on the same row.
   const [compact, setCompact] = useState(false)
+  const fitInput = useAutoResize(inputRef, text)
 
   useEffect(() => {
     const element = composerRef.current
     if (element === null || typeof ResizeObserver !== 'function') return
-    const observer = new ResizeObserver((entries) => {
-      const width = entries[0]?.contentRect.width
-      if (width !== undefined) setCompact(width < 420)
+    let previousWidth = 0
+    let frame = 0
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry || entry.contentRect.width === previousWidth) return
+      previousWidth = entry.contentRect.width
+      setCompact(previousWidth < 460)
+      // Reflow an existing draft when the dock changes its line breaks. Only
+      // width changes need a new measurement; never chase our own height.
+      window.cancelAnimationFrame(frame)
+      frame = window.requestAnimationFrame(fitInput)
     })
     observer.observe(element)
-    return () => observer.disconnect()
-  }, [])
-
-  useAutoResize(inputRef, text)
+    return () => {
+      observer.disconnect()
+      window.cancelAnimationFrame(frame)
+    }
+  }, [fitInput])
 
   const busy = runStatus !== 'idle'
   const activeProvider =
@@ -209,6 +217,7 @@ export function Composer({ inputRef }: ComposerProps) {
                 className="composer-stop"
                 disabled={runStatus === 'cancelling'}
                 onClick={() => {
+                  inputRef.current?.focus()
                   void cancel()
                 }}
               >
@@ -222,6 +231,7 @@ export function Composer({ inputRef }: ComposerProps) {
                 aria-label="发送消息"
                 disabled={!canSend}
                 onClick={() => {
+                  inputRef.current?.focus()
                   void send()
                 }}
               >

@@ -14,6 +14,17 @@
   background: var(--surface-app);
 }
 
+/* The dock clips on its trailing edge. Align the corresponding close tip inward. */
+.dock-head .tooltip::after {
+  right: 0;
+  left: auto;
+  transform: none;
+}
+
+.dock-title svg {
+  color: var(--accent-text);
+}
+
 /* Keep the icon centres aligned to the rail as the labels appear. */
 .sidebar {
   display: flex;
@@ -23,7 +34,7 @@
   padding: 0 var(--space-2) var(--space-2);
   background: var(--surface-sidebar);
   border-right: 1px solid var(--border-subtle);
-  transition: flex-basis 320ms var(--ease-enter);
+  transition: flex-basis var(--duration-slow) var(--ease-enter);
 }
 
 .sidebar-collapsed {
@@ -42,9 +53,17 @@
 .brand-toggle {
   display: grid;
   place-items: center;
+  flex: none;
   width: 32px;
   height: 32px;
   border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  transition: background-color var(--duration-fast) var(--ease-standard);
+}
+
+.brand-toggle:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
 }
 
 .brand-toggle > svg {
@@ -52,14 +71,12 @@
   transition: opacity var(--duration-fast) var(--ease-standard);
 }
 
-.brand-toggle > svg:last-child,
-.brand-toggle:hover > svg:first-child,
-.brand-toggle:focus > svg:first-child {
+.sidebar-collapsed .brand-toggle > svg:last-child,
+.sidebar-collapsed .brand-toggle:hover > svg:first-child {
   opacity: 0;
 }
 
-.brand-toggle:hover > svg:last-child,
-.brand-toggle:focus > svg:last-child {
+.sidebar-collapsed .brand-toggle:hover > svg:last-child {
   opacity: 1;
 }
 
@@ -82,6 +99,7 @@
 
 .sidebar-nav {
   display: flex;
+  flex: none;
   flex-direction: column;
   gap: 2px;
   padding-bottom: var(--space-2);
@@ -113,14 +131,14 @@
 
 .sidebar-item:active {
   background: var(--surface-active);
-  transform: scale(0.98);
+  transform: scale(var(--press-scale));
 }
 
 .sidebar-item-active,
 .sidebar-item-active:hover {
-  background: var(--surface-raised);
+  background: var(--surface-selected);
   color: var(--accent-text);
-  box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--border-subtle);
+  font-weight: 600;
 }
 
 .sidebar-item-active::before {
@@ -131,30 +149,32 @@
   content: '';
   border-radius: var(--radius-full);
   background: currentcolor;
+  animation: fade-in var(--duration-base) var(--ease-enter);
 }
 
 .sidebar-create {
   height: max(34px, calc(var(--control-height-lg) + 4px));
   padding-left: 15px;
-  background: var(--text-primary);
-  color: var(--surface-raised);
+  background: var(--accent-fill);
+  color: var(--text-on-accent);
   box-shadow: var(--shadow-sm);
   font-weight: 600;
 }
 
-.sidebar-create:hover,
-.sidebar-create:active {
-  background: var(--accent-fill);
+.sidebar-create:hover {
+  background: var(--accent-fill-hover);
   color: var(--text-on-accent);
 }
 
+.sidebar-create:active {
+  background: var(--accent-fill-active);
+}
+
 .sidebar-create-hint {
-  position: absolute;
-  right: var(--space-3);
-  color: var(--surface-raised);
   font-size: var(--text-size-xs);
   font-weight: 500;
   pointer-events: none;
+  animation: fade-in var(--duration-slow) var(--ease-enter);
 }
 
 .sidebar-item-label {
@@ -267,13 +287,48 @@
   top: 5px;
 }
 
+.sidebar-collapsed .sidebar-brand,
+.sidebar-collapsed .sidebar-item {
+  justify-content: center;
+  padding: 0;
+}
+
+.sidebar-collapsed .sidebar-section-label {
+  height: 18px;
+  padding: 0 10px;
+}
+
+.sidebar-nav .sidebar-section-label:not(:first-child) {
+  margin-top: var(--space-2);
+}
+
 @media (max-height: 720px) {
+  .shell {
+    --titlebar-height: 50px;
+  }
+
   .sidebar-section-label {
     height: 24px;
   }
 
   .sidebar-item {
-    height: clamp(28px, var(--control-height-lg), 38px);
+    height: clamp(28px, var(--control-height-lg), 36px);
+  }
+
+  .sidebar-primary {
+    padding: var(--space-1) 0;
+  }
+}
+
+@media (max-height: 570px) {
+  .sidebar-nav {
+    flex-shrink: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .sidebar-conversations {
+    min-height: 80px;
   }
 }
 
@@ -327,9 +382,30 @@
   text-overflow: ellipsis;
 }
 
-.topbar-note {
+.topbar-note,
+.topbar-progress {
   color: var(--text-tertiary);
   font-size: var(--text-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.topbar-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: var(--radius-full);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  animation: fade-in var(--duration-fast) var(--ease-enter);
+}
+
+.topbar-progress::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentcolor;
 }
 
 .topbar-actions {
@@ -442,6 +518,28 @@
 .command-search {
   padding: var(--space-4) var(--space-5);
   border-bottom: 1px solid var(--border-subtle);
+  transition: border-color var(--duration-fast) var(--ease-standard);
+}
+
+.command-search:focus-within {
+  border-bottom-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.command-clear {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-full);
+  color: var(--text-secondary);
+  animation: fade-in var(--duration-fast) var(--ease-enter);
+}
+
+.command-clear:hover,
+:where(.command-search) .kbd:hover {
+  color: var(--text-primary);
+  background: var(--surface-hover);
 }
 
 .command-search input {
@@ -496,8 +594,12 @@
 }
 
 .command-hint {
+  display: flex;
+  justify-content: space-between;
   padding: var(--space-3) var(--space-5);
   border-top: 1px solid var(--border-subtle);
+  font-variant-numeric: tabular-nums;
+  background: var(--surface-conversation);
 }
 
 .command-empty {
@@ -517,7 +619,7 @@
   padding: var(--space-2);
   transition:
     width var(--duration-slow) var(--ease-enter),
-    opacity var(--duration-base) var(--ease-exit);
+    opacity var(--duration-base) var(--ease-enter);
 }
 
 .panel-dock[data-open='false'] {
@@ -557,9 +659,16 @@
 }
 
 .dock-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   color: var(--text-primary);
-  font-size: var(--text-size-base);
+  font-size: var(--text-size-md);
   font-weight: 600;
+}
+
+.dock-body[role='tabpanel'] {
+  animation: fade-in var(--duration-base) var(--ease-enter);
 }
 
 .panel-split {
@@ -573,6 +682,19 @@
   flex: 0 0 1px;
   background: var(--border-subtle);
   cursor: col-resize;
+  transition: background-color var(--duration-fast) var(--ease-standard);
+}
+
+.panel-splitter::before {
+  content: '';
+  position: absolute;
+  top: calc(50% - 20px);
+  left: -1px;
+  width: 3px;
+  height: 40px;
+  border-radius: 2px;
+  background: var(--border-strong);
+  transition: background-color var(--duration-fast) var(--ease-standard);
 }
 
 .panel-splitter::after {
@@ -582,7 +704,9 @@
 }
 
 .panel-splitter:hover,
-.panel-splitter:focus {
+.panel-splitter:focus,
+.panel-splitter:hover::before,
+.panel-splitter:focus::before {
   background: var(--accent);
   outline: none;
 }
@@ -670,7 +794,11 @@
    assistant opens a drawer. Reserve its footprint instead of covering text. */
 @media (min-width: 900px) {
   .shell[data-layout='compact'] .workspace-body {
-    --drawer-width: min(504px, 55%);
+    --drawer-width: min(504px, 55%, 100% - 360px);
+  }
+
+  .shell[data-layout='compact'] .conversation {
+    transition: margin-right var(--duration-slow) var(--ease-enter);
   }
 
   .shell[data-layout='compact'] .workspace-body[data-drawer='true'] .conversation {
@@ -681,37 +809,6 @@
     left: auto;
     width: var(--drawer-width);
     background: transparent;
-  }
-}
-
-/* Each toolbar occupies a natural-height row. Only the final row splits into
-   the canvas and inspector; the optional notices never reserve empty space. */
-@media (min-width: 900px) {
-  .shell[data-editor-focus='true'] .panel-dock:not([data-split='true']) .resume-panel {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) clamp(360px, 35vw, 520px);
-    grid-template-rows: auto auto auto minmax(0, 1fr);
-  }
-
-  .shell[data-editor-focus='true'] .resume-panel > * {
-    grid-column: 1 / -1;
-    min-width: 0;
-  }
-
-  .shell[data-editor-focus='true'] .resume-panel > .studio-state {
-    grid-row: 1 / -1;
-  }
-
-  .shell[data-editor-focus='true'] .resume-panel > .studio-canvas {
-    grid-row: 4;
-    grid-column: 1;
-    border-right: 1px solid var(--border-subtle);
-    border-bottom: none;
-  }
-
-  .shell[data-editor-focus='true'] .resume-panel > .studio-editors {
-    grid-row: 4;
-    grid-column: 2;
   }
 }
 

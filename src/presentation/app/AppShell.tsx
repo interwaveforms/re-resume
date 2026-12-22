@@ -45,8 +45,10 @@ import { TopBar } from './TopBar'
 import { WorkspaceIntegration } from './WorkspaceIntegration'
 import { ConversationView } from '../features/conversation/ConversationView'
 
-/** Below the wide breakpoint two panes would each fall under their minimum. */
-const TWO_PANE_MIN_WIDTH = PANEL_WIDTH_MIN * 2
+/** Two 8px gutters, the surface border and a one-pixel divider. */
+const SPLIT_CHROME = 19
+const MIN_THREAD_WIDTH = 360
+const RAIL_WIDTH = 64
 
 function focusRegion(domain: FocusDomain): void {
   useShellStore.getState().setFocusDomain(domain)
@@ -69,6 +71,15 @@ export function AppShell() {
   const previousPanel = useRef(rightPanel)
 
   const [palette, setPalette] = useState<'commands' | 'history' | null>(null)
+  const selectedCommand = useRef<(() => void) | undefined>(undefined)
+  // Dispatch after the palette's focus trap has restored its opener. Otherwise
+  // the restoration overrides a command that moves focus into another region.
+  useEffect(() => {
+    if (palette !== null) return
+    const run = selectedCommand.current
+    selectedCommand.current = undefined
+    run?.()
+  }, [palette])
   const [expandedRail, setExpandedRail] = useState(false)
   const [focused, setFocused] = useState(false)
   const [activeTab, setActiveTab] = useState<'info' | 'resume'>('resume')
@@ -107,12 +118,19 @@ export function AppShell() {
     selectPanel('info')
     requestInfoSearchFocus()
   }
+  const pendingConversationFocus = useRef(false)
+  useEffect(() => {
+    if (focused || !pendingConversationFocus.current) return
+    pendingConversationFocus.current = false
+    focusRegion('conversation')
+  }, [focused])
   const showConversation = (open: () => void): void => {
     const reveal = (): void => {
       setFocused(false)
       if (tier === 'compact' && rightPanel !== 'none') setRightPanel('none')
       open()
-      focusRegion('conversation')
+      if (focused) pendingConversationFocus.current = true
+      else focusRegion('conversation')
     }
     if (tier === 'compact' && rightPanel !== 'none') requestInfoPanelClose(reveal)
     else reveal()
@@ -129,12 +147,22 @@ export function AppShell() {
     }
   }), [tier, setRightPanel])
 
-  const maximum = tier === 'wide' ? PANEL_WIDTH_MAX : PANEL_WIDTH_NARROW_MAX
-  let renderedWidth = Math.min(rightWidth, maximum)
-  if (tier === 'wide' && rightPanel === 'both' && canSplitPanels(viewportWidth)) {
-    renderedWidth = Math.max(renderedWidth, TWO_PANE_MIN_WIDTH)
-  }
-  const shellStyle = { '--panel-right-width': `${renderedWidth}px` } as CSSProperties
+  // Keep the visible width, drag bounds and separator announcement in sync.
+  // Resizing the window never overwrites the user's saved width.
+  const sidebarWidth = Math.min(256, Math.max(224, Math.round(viewportWidth * 0.18)))
+  const available = viewportWidth - (collapsed ? RAIL_WIDTH : sidebarWidth)
+  const split = rightPanel === 'both' && canSplitPanels(viewportWidth)
+  const minimum = split ? 2 * PANEL_WIDTH_MIN + SPLIT_CHROME : PANEL_WIDTH_MIN
+  const maximum = tier === 'wide'
+    ? Math.min(PANEL_WIDTH_MAX, available - MIN_THREAD_WIDTH)
+    : PANEL_WIDTH_NARROW_MAX
+  const width = split && rightWidth < minimum ? maximum : Math.min(rightWidth, maximum)
+  const splitWidth = (focused ? available - 8 : width) - SPLIT_CHROME
+  const shellStyle = {
+    '--sidebar-width': `${sidebarWidth}px`,
+    '--sidebar-collapsed-width': `${RAIL_WIDTH}px`,
+    '--panel-right-width': `${width}px`,
+  } as CSSProperties
 
   useGlobalShortcuts({
     newConversation,
@@ -192,7 +220,9 @@ export function AppShell() {
     if (previous === 'none' || rightPanel !== 'none') return
     const target = panelReturnFocus.current
     panelReturnFocus.current = null
-    if (target !== null && target.isConnected) target.focus()
+    // A context transfer or explicit navigation has its own focus destination.
+    if (document.activeElement?.closest('[data-region="conversation"]')) return
+    if (target !== null && target.isConnected && target !== document.body) target.focus()
     else focusRegion('conversation')
   }, [rightPanel, tier])
 
@@ -272,7 +302,13 @@ export function AppShell() {
                 onMouseDown={() => requestInfoPanelClose(() => setRightPanel('none'))}
               />
             ) : null}
-            <PanelDock tier={tier} focused={focused} activeTab={activeTab} onTabChange={setActiveTab} />
+            <PanelDock
+              tier={tier}
+              layout={{ width, minimum, maximum, split, splitWidth }}
+              focused={focused}
+              activeTab={activeTab}
+              onTabChange={setActiveTab}
+            />
           </div>
         </main>
       </div>
@@ -281,7 +317,10 @@ export function AppShell() {
           historyOnly={palette === 'history'}
           focused={focused}
           collapsed={collapsed}
-          onClose={() => setPalette(null)}
+          onClose={(run) => {
+            selectedCommand.current = run
+            setPalette(null)
+          }}
           onNewConversation={newConversation}
           onConversation={showConversation}
           onToggleFocus={toggleFocus}

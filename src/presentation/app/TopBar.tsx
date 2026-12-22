@@ -5,7 +5,8 @@
  * through the shell so dismissing the editor can respect unsaved changes.
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
+import { useInlineRename } from '../features/conversation/hooks'
 import { useConversationStore } from '../features/conversation/stores/conversationStore'
 import { useRunStore } from '../features/conversation/stores/runStore'
 import { FeatureIcon } from '../features/conversation/icons'
@@ -25,6 +26,41 @@ export interface TopBarProps {
   readonly onTogglePanel?: (panel: 'info' | 'resume') => void
 }
 
+function ConversationTitle({ title, onRename }: {
+  readonly title: string
+  readonly onRename: (next: string) => Promise<boolean>
+}) {
+  const { editing, draft, setDraft, titleRef, inputRef, onKeyDown, start, commit } = useInlineRename(title, onRename)
+  if (editing) {
+    return (
+      <input
+        ref={inputRef}
+        className="topbar-title-input"
+        aria-label="会话标题"
+        value={draft}
+        maxLength={60}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={() => { void commit() }}
+        onKeyDown={onKeyDown}
+      />
+    )
+  }
+  return (
+    <h1 className="topbar-title">
+      <button
+        type="button"
+        ref={titleRef}
+        className="topbar-title-button"
+        title="点击重命名会话"
+        onClick={start}
+      >
+        <span>{title}</span>
+        <Icon name="pen" size={13} />
+      </button>
+    </h1>
+  )
+}
+
 export function TopBar({ collapsed, focused, onCommands, onToggleFocus, onTogglePanel }: TopBarProps) {
   const rightPanel = useShellStore((state) => state.rightPanel)
   const togglePanel = useShellStore((state) => state.togglePanel)
@@ -33,73 +69,25 @@ export function TopBar({ collapsed, focused, onCommands, onToggleFocus, onToggle
   const renameConversation = useConversationStore((state) => state.renameConversation)
   const removeConversation = useConversationStore((state) => state.removeConversation)
   const runStatus = useRunStore((state) => state.status)
-  const [editing, setEditing] = useState(false)
-  const [draftTitle, setDraftTitle] = useState('')
   const [confirmingDelete, setConfirmingDelete] = useState(false)
-  const titleInput = useRef<HTMLInputElement>(null)
   const conversation = conversations.find((entry) => entry.id === activeId)
-  const title = conversation?.title ?? '新对话'
-
-  useEffect(() => {
-    if (!editing) return
-    titleInput.current?.focus()
-    titleInput.current?.select()
-  }, [editing])
-
-  const commitRename = (): void => {
-    if (!editing) return
-    setEditing(false)
-    const next = draftTitle.trim()
-    if (!conversation || next === '' || next === conversation.title) return
-    void renameConversation(conversation.id, next)
-  }
 
   return (
     <header className="topbar">
       <div className="topbar-leading">
         <span className="topbar-path">{collapsed ? 'ReResume' : '工作台'}</span>
         <FeatureIcon name="chevron-right" size={13} />
-        {focused ? (
-          <h1 className="topbar-title">专注编辑</h1>
-        ) : editing ? (
-          <input
-            ref={titleInput}
-            className="topbar-title-input"
-            aria-label="会话标题"
-            value={draftTitle}
-            maxLength={60}
-            onChange={(event) => setDraftTitle(event.target.value)}
-            onBlur={commitRename}
-            onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing) return
-              if (event.key === 'Enter') {
-                event.preventDefault()
-                commitRename()
-              } else if (event.key === 'Escape') {
-                event.preventDefault()
-                setEditing(false)
-              }
-            }}
-          />
+        {focused || !conversation ? (
+          <h1 className="topbar-title">{focused ? '专注编辑' : '新对话'}</h1>
         ) : (
-          <h1 className="topbar-title">
-            {!conversation ? title : (
-              <button
-                type="button"
-                className="topbar-title-button"
-                title="点击重命名会话"
-                onClick={() => {
-                  setDraftTitle(title)
-                  setEditing(true)
-                }}
-              >
-                {title}
-              </button>
-            )}
-          </h1>
+          <ConversationTitle
+            key={conversation.id}
+            title={conversation.title}
+            onRename={(next) => renameConversation(conversation.id, next)}
+          />
         )}
         {runStatus !== 'idle' ? (
-          <span className="topbar-note">{runStatus === 'cancelling' ? '正在停止' : '正在生成'}</span>
+          <span className="topbar-progress">{runStatus === 'cancelling' ? '正在停止' : '正在生成'}</span>
         ) : conversation && !focused ? (
           <span className="topbar-note">{formatRelativeTime(conversation.updatedAt)}</span>
         ) : null}

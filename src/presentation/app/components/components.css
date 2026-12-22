@@ -29,7 +29,8 @@
 }
 
 .button:active:where(:not(:disabled)) {
-  transform: scale(0.975);
+  transform: scale(var(--press-scale));
+  transition-duration: var(--duration-instant);
 }
 
 .button-medium {
@@ -154,6 +155,14 @@
     border-color var(--duration-fast) var(--ease-standard);
 }
 
+.icon-button > svg {
+  transition: transform var(--duration-fast) var(--ease-enter);
+}
+
+.icon-button:where(:active:not(:disabled)) > svg {
+  transform: scale(var(--press-scale));
+}
+
 .icon-button-medium {
   width: calc(30px * var(--ui-scale) * var(--density));
   height: calc(30px * var(--ui-scale) * var(--density));
@@ -268,6 +277,11 @@
 
 .field-control::placeholder {
   color: var(--text-tertiary);
+  opacity: 1;
+}
+
+.field-control:where(:not(:disabled)):hover {
+  border-color: var(--border-strong);
 }
 
 .field-control:focus {
@@ -292,26 +306,6 @@
   resize: vertical;
 }
 
-.field-select-wrap {
-  position: relative;
-  display: block;
-}
-
-.field-select {
-  appearance: none;
-  padding-right: 28px;
-  cursor: pointer;
-}
-
-.field-select-wrap > svg {
-  position: absolute;
-  top: 50%;
-  right: 9px;
-  transform: translateY(-50%);
-  color: var(--text-tertiary);
-  pointer-events: none;
-}
-
 .field-hint {
   font-size: var(--text-size-xs);
   color: var(--text-tertiary);
@@ -331,7 +325,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 20px;
+  min-height: max(20px, 1.5em);
   padding: 0 8px;
   border-radius: var(--radius-full);
   font-size: var(--text-size-xs);
@@ -455,6 +449,7 @@
 .notice-content {
   flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .notice-title {
@@ -550,6 +545,7 @@
 
 .tab {
   padding: 6px 10px;
+  outline-offset: -2px;
   border-bottom: 2px solid transparent;
   color: var(--text-tertiary);
   font-size: var(--text-size-base);
@@ -619,7 +615,8 @@
 }
 
 .dialog-title {
-  font-size: var(--text-size-md);
+  font-size: var(--text-size-lg);
+  overflow-wrap: anywhere;
 }
 
 .dialog-body {
@@ -634,6 +631,7 @@
 
 .dialog-foot {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--space-2);
   padding: var(--space-3) var(--space-4);
@@ -859,8 +857,9 @@
   border-color: var(--accent-text);
 }
 
-.slider:focus {
-  outline: none;
+.slider:focus::-webkit-slider-thumb {
+  border-color: var(--accent-text);
+  box-shadow: 0 0 0 3px var(--accent-ring);
 }
 
 .slider-description {

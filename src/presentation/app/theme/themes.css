@@ -34,7 +34,7 @@
   --surface-active: rgb(28 32 41 / 8%);
   --text-primary: #1c2029;
   --text-secondary: #525968;
-  --text-tertiary: #646b79;
+  --text-tertiary: #606777;
   --text-inverted: #fff;
   --border-subtle: #e3e6ec;
   --border-default: #d2d7e1;
@@ -116,6 +116,15 @@
   --overlay-scrim: rgb(4 6 8 / 62%);
 }
 
+/* Resolve aliases in the active palette, not against the light root defaults.
+   A filled control and an accent on a tinted row have different contrast needs. */
+[data-theme]:not([data-theme='apple']) {
+  --accent-fill: var(--accent);
+  --accent-fill-hover: var(--accent-hover);
+  --accent-fill-active: var(--accent-active);
+  --accent-text: var(--accent);
+}
+
 [data-theme='doubao'][data-color-scheme='light'] {
   color-scheme: light;
 
@@ -132,7 +141,9 @@
   --surface-active: rgb(14 17 21 / 7%);
   --text-primary: #0e1115;
   --text-secondary: #5b6471;
-  --text-tertiary: #8a92a0;
+  --text-tertiary: #626b78;
+  --accent-text: #004ece;
+  --accent-fill: #005de6;
   --text-inverted: #fff;
   --border-subtle: #e7eaef;
   --border-default: #dfe3e9;
@@ -179,7 +190,9 @@
   --surface-active: rgb(255 255 255 / 9%);
   --text-primary: #eef1f5;
   --text-secondary: #9aa3b1;
-  --text-tertiary: #6f7885;
+  --text-tertiary: #939ca8;
+  --accent-text: #7eb5ff;
+  --accent-fill-active: #337bec;
   --text-inverted: #0e1115;
   --border-subtle: rgb(255 255 255 / 8%);
   --border-default: rgb(255 255 255 / 15%);
@@ -222,7 +235,10 @@
   --surface-active: rgb(60 64 67 / 9%);
   --text-primary: #202124;
   --text-secondary: #5f6368;
-  --text-tertiary: #80868b;
+  --text-tertiary: #60666c;
+  --accent-text: #1754b4;
+  --accent-fill: #1967d2;
+  --accent-fill-hover: #185abc;
   --text-inverted: #fff;
   --border-subtle: #ebebeb;
   --border-default: #dadce0;
@@ -312,7 +328,7 @@
   --surface-active: rgb(10 10 10 / 6%);
   --text-primary: #0a0a0a;
   --text-secondary: #525252;
-  --text-tertiary: #a3a3a3;
+  --text-tertiary: #656565;
   --text-inverted: #fff;
   --border-subtle: #f0f0f0;
   --border-default: #e5e5e5;
@@ -359,7 +375,7 @@
   --surface-active: rgb(255 255 255 / 8%);
   --text-primary: #fafafa;
   --text-secondary: #a3a3a3;
-  --text-tertiary: #737373;
+  --text-tertiary: #939393;
   --text-inverted: #0a0a0a;
   --border-subtle: rgb(255 255 255 / 8%);
   --border-default: rgb(255 255 255 / 13%);
@@ -402,7 +418,7 @@
   --surface-active: rgb(15 23 42 / 7%);
   --text-primary: #171717;
   --text-secondary: #525252;
-  --text-tertiary: #8a8a8a;
+  --text-tertiary: #646464;
   --text-inverted: #fff;
   --border-subtle: rgb(115 115 115 / 14%);
   --border-default: rgb(115 115 115 / 24%);
@@ -449,7 +465,9 @@
   --surface-active: rgb(255 255 255 / 9%);
   --text-primary: #e6e6e6;
   --text-secondary: #a8a8a8;
-  --text-tertiary: #7a7a7a;
+  --text-tertiary: #989898;
+  --accent-text: #ae9fff;
+  --accent-fill-active: #806ff8;
   --text-inverted: #141414;
   --border-subtle: rgb(255 255 255 / 9%);
   --border-default: rgb(255 255 255 / 16%);

@@ -122,6 +122,20 @@ describe('EmptyConversation job screenshots', () => {
     return screen.findByRole('dialog', { name: '粘贴岗位描述' })
   }
 
+  it('explains an empty submission and clears the error as soon as a posting is available', async () => {
+    const user = userEvent.setup({ delay: null })
+    const dialog = await renderDialog(stubCompositionRoot())
+    const input = within(dialog).getByRole('textbox', { name: '岗位描述' })
+    expect(input).toHaveFocus()
+    await user.click(within(dialog).getByRole('button', { name: '发送给助手' }))
+    expect(input).toHaveFocus()
+    expect(input).toBeInvalid()
+    expect(input).toHaveAccessibleDescription('请填写岗位描述或上传岗位截图。')
+    await user.type(input, '前端开发')
+    expect(input).toBeValid()
+    expect(useConversationStore.getState().activeId).toBeNull()
+  })
+
   it('sends an uploaded screenshot as the first user turn with its attachment', async () => {
     const root = stubCompositionRoot()
     const dialog = await renderDialog(root)

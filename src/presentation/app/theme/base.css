@@ -43,14 +43,14 @@
   --text-size-md: calc(15px * var(--ui-scale));
   --text-size-lg: calc(18px * var(--ui-scale));
   --text-size-xl: calc(22px * var(--ui-scale));
-  --text-size-chat: calc(14px * var(--ui-scale));
+  --text-size-chat: calc(15px * var(--ui-scale));
   --text-size-code: calc(12px * var(--ui-scale));
   --leading-tight: 1.3;
   --leading-snug: 1.4;
   --leading-normal: 1.55;
-  --line-height-chat: 1.7;
-  --control-height: calc(28px * var(--ui-scale) * var(--density));
-  --control-height-lg: calc(34px * var(--ui-scale) * var(--density));
+  --line-height-chat: 1.72;
+  --control-height: max(22px, calc(28px * var(--ui-scale) * var(--density)));
+  --control-height-lg: max(26px, calc(34px * var(--ui-scale) * var(--density)));
   --panel-gutter: calc(12px * var(--ui-scale));
   --duration-instant: 80ms;
   --duration-fast: 120ms;
@@ -64,8 +64,10 @@
   --sidebar-width: clamp(224px, 18vw, 256px);
   --sidebar-collapsed-width: 64px;
   --titlebar-height: 56px;
-  --thread-width: 760px;
-  --thread-inset: clamp(16px, 2vw, 32px);
+  --thread-width: 744px;
+  --thread-inset: clamp(16px, 2.25vw, 32px);
+  --hover-lift: -2px;
+  --press-scale: 0.98;
   --panel-right-width: 400px;
   --panel-right-min: 320px;
   --panel-right-max: 720px;
@@ -242,10 +244,21 @@ samp {
  * The operating-system setting is handled here; the in-app switch writes
  * data-motion="reduced" on the document element and takes the same path.
  */
+[data-motion='reduced'] {
+  --hover-lift: 0px;
+  --press-scale: 1;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  :root {
+    --hover-lift: 0px;
+    --press-scale: 1;
+  }
+
   *,
   *::before,
   *::after {
+    animation-delay: 0s !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
@@ -255,6 +268,7 @@ samp {
 [data-motion='reduced'] *,
 [data-motion='reduced'] *::before,
 [data-motion='reduced'] *::after {
+  animation-delay: 0s !important;
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
