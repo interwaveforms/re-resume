@@ -4,6 +4,7 @@ import type { Resume } from '../../../domain/resume/Resume'
 import type { JobPosting } from '../../../domain/generation/JobPosting'
 import type { WorkspaceService } from '../../../bootstrap/wiring/workspace'
 import { useServices } from '../../app/ApplicationServicesProvider'
+import { Select } from '../../app/components/Select'
 import { useConversationStore } from '../conversation/stores/conversationStore'
 import { useRunStore } from '../conversation/stores/runStore'
 import { useResumeStore } from '../resume/resumeStore'
@@ -48,52 +49,44 @@ function Controls({ workspace }: { readonly workspace: WorkspaceService }) {
   }, [root, workspace, tab, busy, visible, focus.resume, tick])
   return (
     <div className="ws-context" role="group" aria-label="助手工作上下文">
-      <select
+      <Select
         title="当前编辑目标；加入对话的其他简历仅供参考"
-        aria-label="编辑目标"
+        label="编辑目标"
         disabled={busy}
         value={focus.resume ?? ''}
-        onChange={(e) =>
-          choose(key, { resume: resumes.find((row) => row.id === e.target.value)?.id ?? null })
-        }
-      >
-        <option value="">选择编辑目标</option>
-        {resumes
-          .filter((r) => r.status === 'draft')
-          .map((row) => (
-            <option key={row.id} value={row.id}>
-              {row.title}
-            </option>
-          ))}
-      </select>
-      <select
-        title="目标岗位"
-        aria-label="目标岗位"
+        options={[
+          { value: '', label: '选择编辑目标' },
+          ...resumes
+            .filter((row) => row.status === 'draft')
+            .map((row) => ({ value: row.id, label: row.title })),
+        ]}
+        onChange={(resume) => choose(key, { resume: resume || null })}
+      />
+      <Select
+        label="目标岗位"
         disabled={busy}
         value={focus.job ?? ''}
-        onChange={(e) =>
-          choose(key, { job: jobs.find((row) => row.id === e.target.value)?.id ?? null })
-        }
-      >
-        <option value="">通用简历</option>
-        {jobs.map((row) => (
-          <option key={row.id} value={row.id}>
-            {row.parsed?.title || row.rawText.slice(0, 32).split('\n')[0]}
-          </option>
-        ))}
-      </select>
-      <select
-        title="助手修改权限"
-        aria-label="助手修改权限"
+        options={[
+          { value: '', label: '通用简历' },
+          ...jobs.map((row) => ({
+            value: row.id,
+            label: row.parsed?.title || row.rawText.slice(0, 32).split('\n')[0] || '岗位截图',
+          })),
+        ]}
+        onChange={(job) => choose(key, { job: job || null })}
+      />
+      <Select<Focus['mode']>
+        label="助手修改权限"
         value={focus.mode}
         disabled={busy}
-        onChange={(e) => choose(key, { mode: e.target.value as Focus['mode'] })}
-      >
-        <option value="auto">智能审阅</option>
-        <option value="review">先审阅</option>
-        <option value="apply">直接修改</option>
-        <option value="read">仅分析</option>
-      </select>
+        options={[
+          { value: 'auto', label: '智能审阅' },
+          { value: 'review', label: '先审阅' },
+          { value: 'apply', label: '直接修改' },
+          { value: 'read', label: '仅分析' },
+        ]}
+        onChange={(mode) => choose(key, { mode })}
+      />
       <button
         type="button"
         title="切换简历正文语言"

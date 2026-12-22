@@ -86,7 +86,12 @@ describe('workspace styles', () => {
     await user.click(save)
     await user.type(screen.getByRole('textbox', { name: '预设名称' }), '默认投递')
     await user.click(screen.getByRole('button', { name: '保存预设' }))
-    expect(await screen.findByRole('option', { name: '默认投递' })).toBeInTheDocument()
+    const preset = await screen.findByRole('combobox', { name: '样式预设' })
+    expect(preset).toHaveTextContent('默认投递')
+    await user.click(preset)
+    expect(screen.getByRole('option', { name: '默认投递', selected: true })).toBeVisible()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('listbox', { name: '样式预设' })).toBeNull()
     expect(useResumeStore.getState().resume?.currentRevision).toBe(before.currentRevision)
     await act(async () => {
       await useResumeStore.getState().setPageSetup({ showPageNumber: !before.document.pageSetup.showPageNumber })

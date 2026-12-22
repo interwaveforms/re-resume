@@ -11,6 +11,7 @@ import { useShellStore } from '../../app/stores/shellStore'
 import type { WorkspaceService } from '../../../bootstrap/wiring/workspace'
 import { CUSTOM_TITLE_FIELD } from '../../../domain/info/InfoFieldValue'
 import { useServices } from '../../app/ApplicationServicesProvider'
+import { Select } from '../../app/components/Select'
 import { isInfoStoreConnected, useInfoStore } from '../info/stores/infoStore'
 import { useConversationStore } from '../conversation/stores/conversationStore'
 import { openWorkspacePanel } from './workspacePanel'
@@ -120,20 +121,19 @@ function ExtractionPanel({ workspace, source, busy, running, run }: ExtractionPr
           {passages.length > 1 ? (
             <label>
               选择片段
-              <select
-                value={page}
+              <Select
+                label="选择片段"
+                value={String(page)}
                 disabled={busy || drafts.length > 0}
-                onChange={(event) => {
-                  setPage(Number(event.target.value))
+                options={passages.map((text, index) => ({
+                  value: String(index),
+                  label: `第 ${index + 1} 段 · ${text.length} 字`,
+                }))}
+                onChange={(index) => {
+                  setPage(Number(index))
                   setNotice('')
                 }}
-              >
-                {passages.map((text, index) => (
-                  <option key={index} value={index}>
-                    第 {index + 1} 段 · {text.length} 字
-                  </option>
-                ))}
-              </select>
+              />
             </label>
           ) : null}
           <details>
@@ -241,18 +241,14 @@ function CandidateCard({ candidate, busy, skip, accept }: CandidateProps) {
             {field.label}
             {field.required ? '（必填）' : ''}
             {field.options ? (
-              <select
+              <Select
+                label={field.label}
                 value={value}
+                required={field.required}
                 disabled={busy}
-                onChange={(event) => change(event.target.value)}
-              >
-                <option value="">请选择</option>
-                {field.options.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
+                options={[{ value: '', label: '请选择' }, ...field.options]}
+                onChange={change}
+              />
             ) : field.type === 'textarea' ? (
               <textarea
                 rows={3}

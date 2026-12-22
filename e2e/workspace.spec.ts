@@ -19,14 +19,23 @@ test('collects a source, assembles a job-specific draft, and preserves the edit 
   await dialog.getByLabel('招聘原文').fill('熟悉局部重绘和增量渲染。')
   await dialog.getByRole('button', { name: '保存到岗位库' }).click()
   await expect(dialog.getByText(/相关经历：渲染优化/).first()).toBeVisible()
+  const compare = dialog.getByRole('combobox', { name: '选择对照简历' })
+  await compare.click()
+  const list = page.getByRole('listbox', { name: '选择对照简历' })
+  await expect(list).toBeVisible()
+  await compare.press('Escape')
+  await expect(list).toHaveCount(0)
+  await expect(compare).toBeFocused()
   await dialog.getByRole('button', { name: '本地组装草稿' }).click()
   await expect(dialog).toHaveCount(0)
-  await expect(
-    page.getByRole('combobox', { name: '编辑目标' }).locator('option:checked'),
-  ).toHaveText('图形开发工程师')
-  await expect(
-    page.getByRole('combobox', { name: '目标岗位' }).locator('option:checked'),
-  ).toHaveText('图形开发工程师')
+  for (const name of ['编辑目标', '目标岗位']) {
+    const picker = page.getByRole('combobox', { name })
+    await expect(picker).toHaveText('图形开发工程师')
+    await picker.click()
+    await expect(page.getByRole('option', { selected: true })).toHaveText('图形开发工程师')
+    await picker.press('Escape')
+    await expect(picker).toBeFocused()
+  }
 })
 
 test('isolates a new identity and reopens the original workspace', async ({ page }) => {
@@ -40,7 +49,12 @@ test('isolates a new identity and reopens the original workspace', async ({ page
   await modal.getByRole('button', { name: '创建并切换' }).click()
   await expect(nav).toContainText('空白空间')
   await expect(page.locator('.conversation-row')).toHaveCount(0)
-  await expect(page.getByRole('combobox', { name: '编辑目标' }).locator('option')).toHaveCount(1)
+  const picker = page.getByRole('combobox', { name: '编辑目标' })
+  await picker.click()
+  const options = page.getByRole('listbox', { name: '编辑目标' }).getByRole('option')
+  await expect(options).toHaveCount(1)
+  await expect(options).toHaveText('选择编辑目标')
+  await picker.press('Escape')
   await nav.click()
   await modal.getByRole('button', { name: '个人求职' }).click()
   await expect(nav).toContainText('个人求职')

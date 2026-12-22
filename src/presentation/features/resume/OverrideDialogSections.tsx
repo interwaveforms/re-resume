@@ -94,7 +94,8 @@ export function WriteBackToLibrary({
             label="写入字段"
             value={fieldKey}
             options={fields.map((field) => ({ value: field.key, label: field.label }))}
-            onChange={(event) => setFieldKey(event.target.value)}
+            disabled={disabled}
+            onChange={setFieldKey}
           />
           <SegmentedControl label="写入方式" options={MODE_OPTIONS} value={mode} onChange={setMode} />
           <Button

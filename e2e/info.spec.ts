@@ -16,11 +16,16 @@ test.describe('the information panel', () => {
     await expect(page.getByRole('combobox', { name: '模块' })).toBeVisible()
 
     const modulePicker = page.getByRole('combobox', { name: '模块' })
-    await expect(modulePicker.locator('option[value="education"]')).toHaveCount(1)
-    await modulePicker.selectOption('education')
+    await modulePicker.click()
+    const education = page.getByRole('option', { name: /^教育经历（/ })
+    await expect(education).toHaveCount(1)
+    await education.click()
+    await expect(modulePicker).toHaveText(/^教育经历（/)
     const list = page.getByRole('list', { name: '教育经历条目' })
     await expect(list).toBeVisible()
-    const entryCountBefore = await list.getByRole('button').count()
+    const rows = list.getByRole('listitem')
+    const entryCountBefore = await rows.count()
+    expect(entryCountBefore).toBeGreaterThan(0)
 
     await page.getByRole('textbox', { name: '搜索教育经历' }).fill('复旦')
     await expect(list.getByText('复旦', { exact: false })).toBeVisible()
@@ -32,17 +37,21 @@ test.describe('the information panel', () => {
     // The validation refuses an empty required field and keeps the form open.
     await expect(page.getByLabel('学校 *')).toBeVisible()
 
-    await page.getByLabel('学校 *').fill('同济大学')
-    await page.getByRole('combobox', { name: '学历 *' }).selectOption('bachelor')
+    await page.getByLabel('学校 *').fill('测试理工大学')
+    const degree = page.getByRole('combobox', { name: '学历 *' })
+    await degree.click()
+    await page.getByRole('option', { name: '本科', exact: true }).click()
+    await expect(degree).toHaveText('本科')
     await page.getByLabel('开始时间 *').fill('2017-09')
     await dock.getByRole('button', { name: '添加', exact: true }).click()
 
     // The narrow layout keeps the created entry open in its saved state; going
     // back to the list shows it there.
-    await expect(dock.getByRole('heading', { name: '同济大学（本科）' })).toBeVisible()
+    await expect(dock.getByRole('heading', { name: '测试理工大学（本科）' })).toBeVisible()
     await page.getByRole('button', { name: '返回条目列表' }).click()
-    await expect(list.getByText('同济大学（本科）').first()).toBeVisible()
-    await expect(list.getByRole('button')).toHaveCount(entryCountBefore + 1)
+    await expect(list.getByText('测试理工大学（本科）', { exact: true })).toBeVisible()
+    await expect(rows).toHaveCount(entryCountBefore + 1)
+    await expect(rows.filter({ hasText: '测试理工大学（本科）' }).filter({ hasText: '2017 年 9 月' })).toHaveCount(1)
   })
 
   test('warns before deleting an entry a resume still references', async ({ page }) => {

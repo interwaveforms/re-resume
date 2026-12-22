@@ -45,6 +45,7 @@ function Navigation({
     const node = dialog.current
     node?.focus()
     function key(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing) return
       if (event.key === 'Escape') {
         event.preventDefault()
         event.stopPropagation()
@@ -69,9 +70,10 @@ function Navigation({
         }
       }
     }
-    window.addEventListener('keydown', key, true)
+    // Let controls consume Escape before the sheet, and the sheet before the shell.
+    document.addEventListener('keydown', key)
     return () => {
-      window.removeEventListener('keydown', key, true)
+      document.removeEventListener('keydown', key)
       if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus()
     }
   }, [open])
@@ -111,7 +113,7 @@ function Navigation({
           <div
             className="ws-shade"
             onMouseDown={(e) => {
-              if (e.target === e.currentTarget) openWorkspacePanel(null)
+              if (!e.defaultPrevented && e.target === e.currentTarget) openWorkspacePanel(null)
             }}
           >
             <div

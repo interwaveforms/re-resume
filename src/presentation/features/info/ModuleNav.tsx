@@ -180,11 +180,9 @@ export function ModulePicker({
         label="模块"
         value={selectedSummary === undefined ? '' : selectedValue}
         options={options}
-        onChange={(event) => {
+        onChange={(value) => {
           const next = summaries.find(
-            (summary) =>
-              moduleSelectionKey(summary.moduleKind, summary.customModuleId) ===
-              event.target.value,
+            (summary) => moduleSelectionKey(summary.moduleKind, summary.customModuleId) === value,
           )
           if (next !== undefined) onSelect(selectionForSummary(next))
         }}
