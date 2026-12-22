@@ -8,26 +8,27 @@
 
 import { useEffect } from 'react'
 
-import type { InfoService, ResumeService } from '../../../bootstrap/capabilities'
+import { useServices } from '../../app/ApplicationServicesProvider'
 import { isEditableTarget } from '../../app/shortcuts'
-import { useResumeStore } from './resumeStore'
-
-export interface ResumeStudioServices {
-  readonly resume: ResumeService
-  readonly info: InfoService
-}
+import { useResumeStore, type ResumeStudioServices } from './resumeStore'
 
 /** Binds the store, loads the list and detaches on unmount. */
-export function useStudioBootstrap(services: ResumeStudioServices): void {
-  const { resume, info } = services
+export function useStudioBootstrap({ resume, info }: Pick<ResumeStudioServices, 'resume' | 'info'>): void {
+  const { conversation } = useServices()
   useEffect(() => {
     const store = useResumeStore.getState()
-    store.attach({ resume, info })
+    store.attach({
+      resume, info,
+      attachments: {
+        ingestAttachment: conversation.ingestAttachment,
+        readAttachmentBytes: conversation.readAttachmentBytes,
+      },
+    })
     void store.loadInitial()
     return () => {
       useResumeStore.getState().detach()
     }
-  }, [resume, info])
+  }, [resume, info, conversation])
 }
 
 function isDialogTarget(target: EventTarget | null): boolean {

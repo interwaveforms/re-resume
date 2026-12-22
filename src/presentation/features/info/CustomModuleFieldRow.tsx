@@ -15,6 +15,7 @@
 import type { CustomFieldType } from '../../../domain/info/CustomModule'
 import { maxLengthForFieldType } from '../../../domain/info/CustomModule'
 import { IconButton } from '../../app/components/IconButton'
+import { Select } from '../../app/components/Select'
 import type {
   CustomModuleFieldDraft,
   CustomModuleFieldError,
@@ -82,19 +83,17 @@ export function CustomModuleFieldRow({
         />
       </div>
       <div className="info-module-field-row info-module-field-config">
-        <select
-          className="field-control info-module-field-type"
-          aria-label={`字段 ${String(index + 1)} 类型`}
+        <Select<CustomFieldType>
+          className="info-module-field-type"
+          label={`字段 ${String(index + 1)} 类型`}
           value={field.type}
           disabled={stored}
-          onChange={(event) => {
-            const type = event.target.value as CustomFieldType
-            onChange({ type, maxLength: maxLengthForFieldType(type) })
-          }}
-        >
-          <option value="text">单行文本</option>
-          <option value="textarea">多行文本</option>
-        </select>
+          options={[
+            { value: 'text', label: '单行文本' },
+            { value: 'textarea', label: '多行文本' },
+          ]}
+          onChange={(type) => onChange({ type, maxLength: maxLengthForFieldType(type) })}
+        />
         <label className="info-module-field-length">
           <span>上限</span>
           <input

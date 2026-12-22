@@ -46,6 +46,7 @@ import type { AppearanceSettings } from '../../../../domain/resume/AppearanceSet
 import {
   ACCENT_COLORS,
   FONT_PAIRS,
+  GRAPHIC_STYLES,
   HEADING_STYLES,
 } from '../../../../domain/resume/AppearanceSettings'
 import type { CanvasBlock, CanvasLayout } from '../../../../domain/resume/CanvasLayout'
@@ -55,6 +56,7 @@ import { PAPER_SIZES } from '../../../../domain/resume/PageSetup'
 import { INFO_MODULE_KINDS } from '../../../../domain/info/InfoModuleKind'
 import type { InfoModuleKind } from '../../../../domain/info/InfoModuleKind'
 import type { Resume } from '../../../../domain/resume/Resume'
+import type { EditionSnapshot } from '../../../../domain/resume/ports/EditionStore'
 import { assertFrozenHasSnapshot } from '../../../../domain/resume/Resume'
 import type {
   MaterializedDocument,
@@ -64,6 +66,10 @@ import type {
 import type { MissingReference } from '../../../../domain/resume/MissingReference'
 import type { OverrideTarget, ResumeOverride } from '../../../../domain/resume/ResumeOverride'
 import type { ResumeSection } from '../../../../domain/resume/ResumeSection'
+import { assertCapturedSelection } from '../../../../domain/resume/ResumeSection'
+import type { InfoEntry } from '../../../../domain/info/InfoEntry'
+import type { InfoFieldValue } from '../../../../domain/info/InfoFieldValue'
+import { mapCustomModuleRow } from '../../info/mappers/CustomModuleRowMapper'
 import type { Revision } from '../../../../domain/resume/Revision'
 import type { TargetJob } from '../../../../domain/resume/TargetJob'
 import type { TextStyle } from '../../../../domain/resume/TextStyle'
@@ -236,6 +242,22 @@ export function hydrateResume(
   return resume
 }
 
+/** Editions retain a standalone document and its exact materialized text. */
+export function parseEditionSnapshot(raw: unknown): EditionSnapshot {
+  const path = 'resume_edition.snapshot_json'
+  const value = requireObject(readJsonEnvelope(raw, path), path)
+  return {
+    title: requireString(value.title, `${path}.title`),
+    targetJob: value.targetJob === null ? null : parseTargetJobColumn(
+      writeJsonEnvelope(value.targetJob), `${path}.targetJob`,
+    ),
+    sourceRevision: asRevisionId(requireString(value.sourceRevision, `${path}.sourceRevision`)),
+    frozen: requireBoolean(value.frozen, `${path}.frozen`),
+    document: parseDocumentState(value.document, `${path}.document`),
+    materialized: parseMaterializedEnvelope(writeJsonEnvelope(value.materialized), `${path}.materialized`),
+  }
+}
+
 /** The six-part document state, in the shape `state_json` stores. */
 export function serializeDocumentState(state: ResumeDocumentState): Record<string, unknown> {
   return {
@@ -280,6 +302,8 @@ function serializeSection(section: ResumeSection): Record<string, unknown> {
     customModuleId: section.customModuleId,
     displayName: section.displayName,
     entryIds: [...section.entryIds],
+    ...(section.entrySnapshots && { entrySnapshots: section.entrySnapshots }),
+    ...(section.moduleSnapshot && { moduleSnapshot: section.moduleSnapshot }),
     visible: section.visible,
     column: section.column,
     sortOrder: section.sortOrder,
@@ -288,7 +312,17 @@ function serializeSection(section: ResumeSection): Record<string, unknown> {
 
 function parseSection(value: unknown, path: string): ResumeSection {
   const section = requireObject(value, path)
-  return {
+  const module = section.moduleSnapshot === undefined
+    ? undefined : requireObject(section.moduleSnapshot, `${path}.moduleSnapshot`)
+  const parsed: ResumeSection = {
+    ...(module && { moduleSnapshot: mapCustomModuleRow({
+      id: module.id, name: module.name, fields_json: writeJsonEnvelope(module.fields),
+      sort_order: module.sortOrder, created_at: module.createdAt, updated_at: module.updatedAt,
+    }) }),
+    ...(section.entrySnapshots !== undefined && {
+      entrySnapshots: requireArray(section.entrySnapshots, `${path}.entrySnapshots`)
+        .map((item, index) => parseEntrySnapshot(item, `${path}.entrySnapshots[${index}]`)),
+    }),
     id: asResumeSectionId(requireString(section.id, `${path}.id`)),
     moduleKind: requireEnum<InfoModuleKind>(section.moduleKind, `${path}.moduleKind`, INFO_MODULE_KINDS),
     customModuleId: optionalBranded(section.customModuleId, `${path}.customModuleId`, (text) =>
@@ -301,6 +335,35 @@ function parseSection(value: unknown, path: string): ResumeSection {
     visible: requireBoolean(section.visible, `${path}.visible`),
     column: requireEnum<1 | 2>(section.column, `${path}.column`, COLUMN_COUNTS),
     sortOrder: requireInteger(section.sortOrder, `${path}.sortOrder`),
+  }
+  try {
+    assertCapturedSelection(parsed)
+  } catch (cause) {
+    throw new RowMappingError(path, 'mismatched selection snapshot', value, { cause })
+  }
+  return parsed
+}
+
+/** Historical fields may predate the current module schema; validate the stored scalar shape. */
+function parseEntrySnapshot(value: unknown, path: string): InfoEntry {
+  const entry = requireObject(value, path)
+  const fields = Object.entries(requireObject(entry.fields, `${path}.fields`)).map(
+    ([key, field]): [string, InfoFieldValue] => {
+      if (field === null || typeof field === 'boolean' || typeof field === 'string') return [key, field]
+      throw new RowMappingError(`${path}.fields.${key}`, 'expected a field value', field)
+    },
+  )
+  return {
+    id: asInfoEntryId(requireString(entry.id, `${path}.id`)),
+    moduleKind: requireEnum(entry.moduleKind, `${path}.moduleKind`, INFO_MODULE_KINDS),
+    customModuleId: optionalBranded(entry.customModuleId, `${path}.customModuleId`, asCustomModuleId),
+    title: requireString(entry.title, `${path}.title`),
+    fields: Object.fromEntries(fields),
+    sortOrder: requireInteger(entry.sortOrder, `${path}.sortOrder`),
+    origin: requireEnum(entry.origin, `${path}.origin`, CHANGE_ORIGINS),
+    sourceRunId: optionalBranded(entry.sourceRunId, `${path}.sourceRunId`, (text) => text as AgentRunId),
+    createdAt: requireTimestamp(entry.createdAt, `${path}.createdAt`),
+    updatedAt: requireTimestamp(entry.updatedAt, `${path}.updatedAt`),
   }
 }
 
@@ -391,6 +454,9 @@ function parseCanvas(value: unknown, path: string): CanvasLayout {
 function parseAppearance(value: unknown, path: string): AppearanceSettings {
   const appearance = requireObject(value, path)
   return {
+    ...(appearance.graphics === undefined ? {} : {
+      graphics: requireEnum(appearance.graphics, `${path}.graphics`, GRAPHIC_STYLES),
+    }),
     accentColor: requireEnum(appearance.accentColor, `${path}.accentColor`, ACCENT_COLORS),
     fontPairId: requireEnum(appearance.fontPairId, `${path}.fontPairId`, FONT_PAIRS),
     fontScale: requireNumber(appearance.fontScale, `${path}.fontScale`),
@@ -449,6 +515,7 @@ function serializeMaterialized(document: MaterializedDocument): Record<string, u
     blocks: document.blocks.map((block) => ({
       id: block.id,
       role: block.role,
+      ...(block.symbol && { symbol: block.symbol }),
       paragraphs: block.paragraphs.map((paragraph) => ({
         text: paragraph.text,
         style: { ...paragraph.style },
@@ -512,6 +579,9 @@ function parseMaterializedBlock(
   const block = requireObject(value, path)
   return {
     id: asLayoutBlockId(requireString(block.id, `${path}.id`)),
+    ...(block.symbol === undefined ? {} : {
+      symbol: requireEnum(block.symbol, `${path}.symbol`, INFO_MODULE_KINDS),
+    }),
     role: requireEnum(block.role, `${path}.role`, [
       'sectionHeader',
       'entry',

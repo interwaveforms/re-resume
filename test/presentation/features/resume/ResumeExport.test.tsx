@@ -40,6 +40,8 @@ vi.mock('react-konva', async () => {
     Group: container,
     Rect: nothing,
     Line: nothing,
+    Path: nothing,
+    Image: nothing,
     Text: (props: { readonly text?: string }) => React.createElement('span', null, props.text),
   }
 })

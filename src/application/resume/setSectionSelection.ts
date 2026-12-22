@@ -6,22 +6,21 @@
  * and column.
  *
  * Constraints:
- * - Every selected entry is checked against the library on write, including its
- *   module association; the read path tolerates stale references instead.
+ * - Newly selected entries and explicit refreshes resolve against the library;
+ *   retained entries keep their captured values even when the order changes.
  * - The change goes through `commitResumeChange`, so it produces one revision.
  */
 
 import type { CustomModuleId, InfoEntryId, ResumeSectionId, ResumeId } from '../../domain/shared/branded-id'
 import { asResumeSectionId } from '../../domain/shared/branded-id'
 import type { InfoModuleKind } from '../../domain/info/InfoModuleKind'
-import type { InfoEntryRepository } from '../../domain/info/ports/InfoEntryRepository'
 import type { IdGenerator } from '../../domain/shared/IdGenerator'
 import type { Revision } from '../../domain/resume/Revision'
 import { sectionKey } from '../../domain/resume/ResumeSection'
 import type { ChangeProvenance, ResumeStoreDeps } from './resumeSource'
 import { changeMeta, loadResume } from './resumeSource'
 import { commitResumeChange } from './commitResumeChange'
-import type { SectionSelection } from './sectionSelection'
+import type { SectionSelection, SectionSelectionDeps } from './sectionSelection'
 import { selectSection, validateSelection } from './sectionSelection'
 
 export interface SetSectionSelectionInput extends ChangeProvenance {
@@ -29,10 +28,11 @@ export interface SetSectionSelectionInput extends ChangeProvenance {
   readonly moduleKind: InfoModuleKind
   readonly customModuleId?: CustomModuleId | null
   readonly entryIds: readonly InfoEntryId[]
+  /** A user-requested replacement of the stored source values, not the overrides. */
+  readonly syncFromLibrary?: boolean
 }
 
-export interface SetSectionSelectionDeps extends ResumeStoreDeps {
-  readonly entries: InfoEntryRepository
+export interface SetSectionSelectionDeps extends ResumeStoreDeps, SectionSelectionDeps {
   readonly ids: IdGenerator
 }
 
@@ -51,13 +51,13 @@ export async function setSectionSelection(
     customModuleId: input.customModuleId ?? null,
     entryIds: input.entryIds,
   }
-  await validateSelection({ entries: deps.entries }, selection)
   const key = sectionKey(selection.moduleKind, selection.customModuleId ?? null)
-  const exists = resume.document.sections.some(
+  const existing = resume.document.sections.find(
     (section) => sectionKey(section.moduleKind, section.customModuleId) === key,
   )
-  const newSectionId = exists ? null : asResumeSectionId(deps.ids.next())
-  const nextState = selectSection(resume.document, selection, newSectionId)
+  const capture = await validateSelection(deps, selection, input.syncFromLibrary ? undefined : existing)
+  const newSectionId = existing === undefined ? asResumeSectionId(deps.ids.next()) : null
+  const nextState = selectSection(resume.document, selection, newSectionId, capture)
   const section = nextState.sections.find(
     (candidate) => sectionKey(candidate.moduleKind, candidate.customModuleId) === key,
   )
@@ -65,8 +65,8 @@ export async function setSectionSelection(
     throw new Error('The selected section is missing from the produced document.')
   }
   const revision = await commitResumeChange(deps, input.resumeId, {
-    ...changeMeta('选择条目', input),
-    next: (state) => selectSection(state, selection, newSectionId),
-  })
+    ...changeMeta(input.syncFromLibrary ? '同步信息库条目' : '选择条目', input),
+    next: () => nextState,
+  }, resume.currentRevision)
   return { sectionId: section.id, revision }
 }

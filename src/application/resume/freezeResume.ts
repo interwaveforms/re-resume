@@ -19,6 +19,8 @@
 
 import type { IdGenerator } from '../../domain/shared/IdGenerator'
 import type { Clock } from '../../domain/shared/Clock'
+import type { EditionStore } from '../../domain/resume/ports/EditionStore'
+import { editionSnapshotOf } from './editionHistory'
 import {
   assertFreezable,
   assertMutable,
@@ -33,18 +35,21 @@ import type { FindMissingReferencesDeps } from './findMissingReferences'
 import { missingReferencesOf } from './findMissingReferences'
 import type { ResumeContentDeps } from './resumeSource'
 import {
+  capturedState,
   loadMaterializedResume,
   loadResume,
 } from './resumeSource'
 import { liveRevisionChain } from './revisionChain'
 
 export interface FreezeResumeDeps extends ResumeContentDeps, FindMissingReferencesDeps {
+  readonly editions?: EditionStore
   readonly ids: IdGenerator
   readonly clock: Clock
 }
 
 export interface FreezeResumeOutput {
   readonly snapshot: ResumeSnapshot
+  readonly archiveFailed?: boolean
   readonly overflows: readonly OverflowReport[]
 }
 
@@ -62,12 +67,23 @@ export async function freezeResume(
     id: asSnapshotId(deps.ids.next()),
     resumeId: resume.id,
     seq: nextSnapshotSeq(resume.snapshots),
-    frozenState: resume.document,
+    frozenState: capturedState(materialized.input),
     materialized: materialized.document,
     createdAt: deps.clock.now(),
   }
   await deps.resumes.appendSnapshot(snapshot, resume.currentRevision)
-  return { snapshot, overflows: materialized.layout.overflows }
+  const result = { snapshot, overflows: materialized.layout.overflows }
+  if (!deps.editions) return result
+  try {
+    await deps.editions.append({
+      id: deps.ids.next(), resumeId, label: '定稿', kind: 'version', createdAt: snapshot.createdAt,
+      snapshot: editionSnapshotOf({ ...resume, status: 'frozen' }, materialized),
+    })
+  } catch {
+    // The immutable snapshot already committed. Retrying freeze would be a second transition.
+    return { ...result, archiveFailed: true }
+  }
+  return result
 }
 
 /**

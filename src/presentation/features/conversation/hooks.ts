@@ -23,18 +23,19 @@ export const COMPOSER_MAX_LINES = 8
 export function useAutoResize(
   ref: RefObject<HTMLTextAreaElement | null>,
   value: string,
-): void {
-  useLayoutEffect(() => {
+): () => void {
+  const fit = useCallback(() => {
     const element = ref.current
     if (element === null) return
-    element.style.height = 'auto'
     const style = window.getComputedStyle(element)
-    const lineHeight = Number.parseFloat(style.lineHeight)
-    const padding = Number.parseFloat(style.paddingTop) + Number.parseFloat(style.paddingBottom)
-    const maximum = (Number.isFinite(lineHeight) ? lineHeight : 22) * COMPOSER_MAX_LINES + padding
-    element.style.height = `${Math.min(element.scrollHeight, maximum).toString()}px`
-    element.style.overflowY = element.scrollHeight > maximum ? 'auto' : 'hidden'
-  }, [ref, value])
+    const lineHeight = Number.parseFloat(style.lineHeight) || 22
+    const padding = (Number.parseFloat(style.paddingTop) || 0) + (Number.parseFloat(style.paddingBottom) || 0)
+    const maximum = lineHeight * COMPOSER_MAX_LINES + padding
+    element.style.height = 'auto'
+    element.style.height = `${Math.min(element.scrollHeight, maximum)}px`
+  }, [ref])
+  useLayoutEffect(fit, [fit, value])
+  return fit
 }
 
 /**
@@ -92,9 +93,11 @@ export function scrollToBottom(container: HTMLElement, smooth: boolean): void {
     container.scrollTop = container.scrollHeight
     return
   }
+  const animate = smooth && document.documentElement.dataset.motion !== 'reduced' &&
+    !window.matchMedia('(prefers-reduced-motion: reduce)').matches
   container.scrollTo({
     top: container.scrollHeight,
-    behavior: smooth ? 'smooth' : 'auto',
+    behavior: animate ? 'smooth' : 'auto',
   })
 }
 
@@ -149,13 +152,11 @@ export function useStickToBottom(contentKey: number): StickToBottom {
   const jumpToBottom = useCallback(() => {
     const element = containerRef.current
     if (element === null) return
-    stick.current = true
-    setAtBottom(true)
+    // Scroll events, including an interrupted smooth scroll, determine when the
+    // transcript is pinned again. A zero-delay timer would read the start frame.
     scrollToBottom(element, true)
-    window.setTimeout(() => {
-      lastTop.current = element.scrollTop
-    }, 0)
-  }, [])
+    onScroll()
+  }, [onScroll])
 
   const followIfAtBottom = useCallback(() => {
     const element = containerRef.current
@@ -168,6 +169,8 @@ export function useStickToBottom(contentKey: number): StickToBottom {
 }
 
 export interface InlineRename {
+  readonly inputRef: RefObject<HTMLInputElement | null>
+  readonly titleRef: RefObject<HTMLButtonElement | null>
   readonly editing: boolean
   readonly draft: string
   setDraft(value: string): void
@@ -188,6 +191,19 @@ export function useInlineRename(
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(value)
   const committing = useRef(false)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const titleRef = useRef<HTMLButtonElement>(null)
+  const restoreFocus = useRef(false)
+
+  useLayoutEffect(() => {
+    if (editing) {
+      inputRef.current?.focus()
+      inputRef.current?.select()
+    } else if (restoreFocus.current) {
+      restoreFocus.current = false
+      titleRef.current?.focus()
+    }
+  }, [editing])
 
   const start = useCallback(() => {
     setDraft(value)
@@ -217,18 +233,14 @@ export function useInlineRename(
 
   const onKeyDown = useCallback(
     (event: KeyboardEvent<HTMLInputElement>) => {
-      if (event.key === 'Enter') {
-        event.preventDefault()
-        void commit()
-        return
-      }
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        cancel()
-      }
+      if (event.nativeEvent.isComposing || (event.key !== 'Enter' && event.key !== 'Escape')) return
+      event.preventDefault()
+      restoreFocus.current = true
+      if (event.key === 'Enter') void commit()
+      else cancel()
     },
     [cancel, commit],
   )
 
-  return { editing, draft, setDraft, start, cancel, commit, onKeyDown }
+  return { titleRef, inputRef, editing, draft, setDraft, start, cancel, commit, onKeyDown }
 }

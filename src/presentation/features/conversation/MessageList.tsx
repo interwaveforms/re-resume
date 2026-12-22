@@ -70,6 +70,8 @@ export function MessageList() {
     const element = containerRef.current
     if (element === null || typeof ResizeObserver !== 'function') return
     const observer = new ResizeObserver(() => followIfAtBottom())
+    // A growing composer shortens the viewport without changing any row.
+    observer.observe(element)
     const observed = new WeakSet<Element>()
     const observeAll = (): void => {
       for (const child of element.children) {
@@ -221,14 +223,16 @@ export function MessageList() {
         ))}
 
         {pendingUser === null ? null : (
-          <UserBubble
-            text={pendingUser.text}
-            contexts={pendingUser.contexts}
-            attachments={pendingUser.attachments}
-            contextEntries={contextEntries}
-            enter={false}
-            pending
-          />
+          <div className="message-group">
+            <UserBubble
+              text={pendingUser.text}
+              contexts={pendingUser.contexts}
+              attachments={pendingUser.attachments}
+              contextEntries={contextEntries}
+              enter={false}
+              pending
+            />
+          </div>
         )}
       </div>
 

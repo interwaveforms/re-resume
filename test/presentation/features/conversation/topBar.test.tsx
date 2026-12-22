@@ -81,6 +81,7 @@ describe('TopBar', () => {
     fireEvent.keyDown(input, { key: 'Escape' })
 
     expect(screen.getByRole('heading', { name: '梳理我的实习经历' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '梳理我的实习经历' })).toHaveFocus()
   })
 
   it('deletes the open session after the confirmation', async () => {

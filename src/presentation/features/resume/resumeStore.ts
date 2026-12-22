@@ -22,7 +22,9 @@
 
 import { create } from 'zustand'
 
-import type { InfoService, ResumeRender, ResumeService } from '../../../bootstrap/capabilities'
+import type { CompositionRoot, InfoService, ResumeRender, ResumeService } from '../../../bootstrap/capabilities'
+import type { CanvasBox } from '../../../application/resume/addCanvasBlock'
+import { asLayoutBlockId } from '../../../domain/shared/branded-id'
 import type {
   AppearanceSettings,
 } from '../../../domain/resume/AppearanceSettings'
@@ -54,6 +56,7 @@ import { resolveStyles } from '../../../application/resume/materializeDocument'
 import type { ResolvedDecoration } from '../../../domain/resume/Decoration'
 import { resolveDecoration } from '../../../domain/resume/Decoration'
 import { describeError } from '../../app/errorMessages'
+import { showToast } from '../../app/stores/toastStore'
 import type { ReadableError } from '../../app/errorMessages'
 import { AGENT_HIGHLIGHT_MS } from '../../agentHighlightDuration'
 
@@ -61,9 +64,18 @@ import { AGENT_HIGHLIGHT_MS } from '../../agentHighlightDuration'
 export interface ResumeStudioServices {
   readonly resume: ResumeService
   readonly info: InfoService
+  readonly attachments?: Pick<CompositionRoot['conversation'], 'ingestAttachment' | 'readAttachmentBytes'>
 }
 
-export const STUDIO_TABS = ['composition', 'appearance', 'page'] as const
+/** Only confirmed edits reach the store; image previews never enter the attachment library. */
+export interface PhotoEdit {
+  readonly pageIndex: number
+  readonly box: CanvasBox
+  readonly blockId?: CanvasBlockId
+  readonly file?: Blob
+}
+
+export const STUDIO_TABS = ['composition', 'appearance', 'image', 'page'] as const
 export type StudioTab = (typeof STUDIO_TABS)[number]
 
 /** What is selected on the canvas: nothing, one flow/section block, or a chapter. */
@@ -174,13 +186,14 @@ interface ResumeStudioState {
   duplicateResume(): Promise<boolean>
   renameResume(title: string): Promise<boolean>
   deleteResume(): Promise<boolean>
-  setTemplate(templateId: TemplateDefinition['id']): Promise<boolean>
+  setTemplate(templateId: TemplateDefinition['id'], useTemplateAccent?: boolean): Promise<boolean>
   setAppearance(patch: Partial<AppearanceSettings>): Promise<boolean>
   setPageSetup(patch: Partial<PageSetup>): Promise<boolean>
   setSectionSelection(
     moduleKind: InfoModuleKind,
     customModuleId: CustomModuleDefinition['id'] | null,
     entryIds: readonly InfoEntryId[],
+    syncFromLibrary?: boolean,
   ): Promise<boolean>
   setSectionOrder(orderedSectionIds: readonly ResumeSectionId[]): Promise<boolean>
   setSectionDisplay(
@@ -201,6 +214,8 @@ interface ResumeStudioState {
   freeze(): Promise<boolean>
   updateCanvasBlockText(blockId: CanvasBlockId, text: string): Promise<boolean>
   moveFreeBlock(blockId: CanvasBlockId, x: number, y: number): Promise<boolean>
+  savePhoto(edit: PhotoEdit): Promise<boolean>
+  removePhoto(blockId: CanvasBlockId): Promise<boolean>
 
   setZoom(zoom: number): void
   zoomBy(delta: number): void
@@ -356,19 +371,15 @@ function entryUpdatesOf(
   resume: Resume,
   entries: readonly InfoEntry[],
 ): ReadonlySet<string> {
-  const referenced = new Set<string>()
-  for (const section of resume.document.sections) {
-    for (const entryId of section.entryIds) referenced.add(entryId)
-  }
-  for (const override of resume.document.overrides) {
-    if (override.target.kind === 'entry') referenced.add(override.target.entryId)
-  }
-  const resumeTime = new Date(resume.updatedAt).getTime()
   const updated = new Set<string>()
-  if (Number.isNaN(resumeTime)) return updated
-  for (const entry of entries) {
-    if (!referenced.has(entry.id)) continue
-    if (new Date(entry.updatedAt).getTime() > resumeTime) updated.add(entry.id)
+  if (resume.status === 'frozen') return updated
+  const live = new Map(entries.map((entry) => [entry.id, entry]))
+  for (const section of resume.document.sections) {
+    for (const captured of section.entrySnapshots ?? []) {
+      const entry = live.get(captured.id)
+      if (entry && (entry.title !== captured.title ||
+          JSON.stringify(entry.fields) !== JSON.stringify(captured.fields))) updated.add(entry.id)
+    }
   }
   return updated
 }
@@ -547,7 +558,7 @@ function targetForBlock(
 }
 
 function bindServices(services: ResumeStudioServices): ResumeStudioServices {
-  return { resume: services.resume, info: services.info }
+  return { resume: services.resume, info: services.info, attachments: services.attachments }
 }
 
 export const useResumeStore = create<ResumeStudioState>((set, get) => {
@@ -811,11 +822,11 @@ export const useResumeStore = create<ResumeStudioState>((set, get) => {
       }
     },
 
-    setTemplate(templateId) {
+    setTemplate(templateId, useTemplateAccent = false) {
       return run(async () => {
-        const { services, selectedId } = get()
-        if (services === null || selectedId === null) return
-        await services.resume.setTemplate({ resumeId: selectedId, templateId })
+        const { services, selectedId, resume } = get()
+        if (services === null || selectedId === null || resume?.id !== selectedId) return
+        await services.resume.setTemplate({ resumeId: selectedId, templateId, useTemplateAccent, expectedRevision: resume.currentRevision })
       })
     },
 
@@ -835,7 +846,7 @@ export const useResumeStore = create<ResumeStudioState>((set, get) => {
       })
     },
 
-    setSectionSelection(moduleKind, customModuleId, entryIds) {
+    setSectionSelection(moduleKind, customModuleId, entryIds, syncFromLibrary) {
       return run(async () => {
         const { services, selectedId } = get()
         if (services === null || selectedId === null) return
@@ -844,6 +855,7 @@ export const useResumeStore = create<ResumeStudioState>((set, get) => {
           moduleKind,
           customModuleId,
           entryIds,
+          syncFromLibrary,
         })
       })
     },
@@ -924,7 +936,8 @@ export const useResumeStore = create<ResumeStudioState>((set, get) => {
       return run(async () => {
         const { services, selectedId } = get()
         if (services === null || selectedId === null) return
-        await services.resume.freezeResume(selectedId)
+        const result = await services.resume.freezeResume(selectedId)
+        if (result.archiveFailed) showToast('danger', '已定稿，但独立归档失败。请在版本历史中重新保存版本。')
       })
     },
 
@@ -942,6 +955,57 @@ export const useResumeStore = create<ResumeStudioState>((set, get) => {
         if (services === null || selectedId === null) return
         await services.resume.moveCanvasBlock({ resumeId: selectedId, blockId, x, y })
       })
+    },
+
+    async savePhoto({ pageIndex, box, file, blockId }) {
+      const { resume, services, selectedId, epoch, layout } = get()
+      if (!services || !resume || resume.id !== selectedId || !layout?.pages[pageIndex]) return false
+      const original = resume.document.canvas.freeBlocks.find((block) => block.id === blockId)
+      if (blockId !== undefined && original?.kind !== 'image') return false
+      const { x, y, width, height } = box
+      const moved = original && (original.pageIndex !== pageIndex || original.x !== x || original.y !== y)
+      const resized = original && (original.width !== width || original.height !== height)
+      if (!file && !moved && !resized) return false
+      let savedId: CanvasBlockId | undefined
+      const saved = await run(async (resumeId) => {
+        if (get().epoch !== epoch) return
+        if (!file && original && !resized) {
+          await services.resume.moveCanvasBlock({ resumeId, blockId: original.id, x, y, pageIndex })
+          savedId = original.id
+          return
+        }
+        if (!file && original && !moved) {
+          await services.resume.resizeCanvasBlock({ resumeId, blockId: original.id, width, height })
+          savedId = original.id
+          return
+        }
+        let attachmentId = original?.attachmentId
+        if (file && services.attachments) {
+          const bytes = new Uint8Array(await file.arrayBuffer())
+          if (get().epoch !== epoch) return
+          const attachment = await services.attachments.ingestAttachment({ kind: 'image', mimeType: file.type, bytes })
+          if (get().epoch !== epoch) return
+          attachmentId = attachment.id
+        } else if (file) return
+        // Replacement also keeps a combined move and resize in one revision.
+        const result = await services.resume.addCanvasBlock({
+          resumeId, kind: 'image', pageIndex, box, attachmentId,
+          replaceImageBlockId: blockId, expectedRevision: resume.currentRevision,
+        })
+        savedId = result.block.id
+      })
+      if (!saved || !savedId || get().services !== services || get().selectedId !== selectedId) return false
+      get().selectBlock(asLayoutBlockId(`free:${savedId}`))
+      return true
+    },
+
+    removePhoto(blockId) {
+      const { resume, services, selectedId } = get()
+      if (!services || !resume || resume.id !== selectedId ||
+          !resume.document.canvas.freeBlocks.some((block) => block.id === blockId && block.kind === 'image')) {
+        return Promise.resolve(false)
+      }
+      return run((resumeId) => services.resume.removeCanvasBlock({ resumeId, blockId }))
     },
 
     setZoom(zoom) {

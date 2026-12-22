@@ -16,6 +16,8 @@ import type { CustomModuleId, InfoEntryId, ResumeSectionId } from '../../domain/
 import { asResumeSectionId } from '../../domain/shared/branded-id'
 import type { InfoModuleKind } from '../../domain/info/InfoModuleKind'
 import type { InfoEntryRepository } from '../../domain/info/ports/InfoEntryRepository'
+import type { InfoEntry } from '../../domain/info/InfoEntry'
+import type { CustomModuleRepository } from '../../domain/info/ports/CustomModuleRepository'
 import type { ResumeDocumentState } from '../../domain/resume/DocumentState'
 import type { ResumeSection } from '../../domain/resume/ResumeSection'
 import {
@@ -37,7 +39,10 @@ export interface SectionSelection {
 
 export interface SectionSelectionDeps {
   readonly entries: InfoEntryRepository
+  readonly customModules?: CustomModuleRepository
 }
+
+type CapturedSelection = Pick<ResumeSection, 'entrySnapshots' | 'moduleSnapshot'>
 
 function moduleKindMismatch(message: string, id: string): DomainError {
   return new DomainError('moduleKindMismatch', message, {
@@ -65,7 +70,8 @@ function entryNotFound(id: InfoEntryId): DomainError {
 export async function validateSelection(
   deps: SectionSelectionDeps,
   selection: SectionSelection,
-): Promise<void> {
+  previous?: ResumeSection,
+): Promise<CapturedSelection> {
   const customModuleId = selection.customModuleId ?? null
   if ((selection.moduleKind === 'custom') !== (customModuleId !== null)) {
     throw moduleKindMismatch(
@@ -81,6 +87,8 @@ export async function validateSelection(
       { entity: 'resumeSection', id: selection.moduleKind, blockers: [selection.moduleKind] },
     )
   }
+  const retained = new Map(previous?.entrySnapshots?.map((entry) => [entry.id, entry]))
+  const entrySnapshots: InfoEntry[] = []
   const seen = new Set<string>()
   for (const entryId of selection.entryIds) {
     if (seen.has(entryId)) {
@@ -91,7 +99,7 @@ export async function validateSelection(
       )
     }
     seen.add(entryId)
-    const entry = await deps.entries.findById(entryId)
+    const entry = retained.get(entryId) ?? await deps.entries.findById(entryId)
     if (entry === null) throw entryNotFound(entryId)
     if (
       entry.moduleKind !== selection.moduleKind ||
@@ -102,6 +110,18 @@ export async function validateSelection(
         entryId,
       )
     }
+    entrySnapshots.push({ ...entry, fields: { ...entry.fields } })
+  }
+  const module = previous?.moduleSnapshot ?? (customModuleId === null
+    ? null : await deps.customModules?.findById(customModuleId))
+  if (customModuleId !== null && deps.customModules && !module) {
+    throw new DomainError('customModuleNotFound', 'The selected module no longer exists.', {
+      entity: 'customModule', id: customModuleId, blockers: [customModuleId],
+    })
+  }
+  return {
+    entrySnapshots,
+    ...(module && { moduleSnapshot: { ...module, fields: module.fields.map((field) => ({ ...field })) } }),
   }
 }
 
@@ -120,6 +140,7 @@ export function selectSection(
   state: ResumeDocumentState,
   selection: SectionSelection,
   newSectionId: ResumeSectionId | null,
+  capture: CapturedSelection,
 ): ResumeDocumentState {
   const customModuleId = selection.customModuleId ?? null
   const key = sectionKey(selection.moduleKind, customModuleId)
@@ -130,7 +151,7 @@ export function selectSection(
     return {
       ...state,
       sections: state.sections.map((section) =>
-        section.id === existing.id ? { ...section, entryIds: [...selection.entryIds] } : section,
+        section.id === existing.id ? { ...section, ...capture, entryIds: [...selection.entryIds] } : section,
       ),
     }
   }
@@ -142,6 +163,7 @@ export function selectSection(
     })
   }
   const section: ResumeSection = {
+    ...capture,
     id: newSectionId,
     moduleKind: selection.moduleKind,
     customModuleId,
@@ -164,8 +186,8 @@ export async function applySectionSelection(
   state: ResumeDocumentState,
   selection: SectionSelection,
 ): Promise<ResumeDocumentState> {
-  await validateSelection(deps, selection)
-  return selectSection(state, selection, asResumeSectionId(ids.next()))
+  const capture = await validateSelection(deps, selection)
+  return selectSection(state, selection, asResumeSectionId(ids.next()), capture)
 }
 
 /**

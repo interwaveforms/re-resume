@@ -22,6 +22,16 @@
 import type { AppSettingsRepository } from '../domain/settings/ports/AppSettingsRepository'
 import type { SecretStore } from '../domain/generation/ports/SecretStore'
 import type { CompositionRoot, ProviderService } from './capabilities'
+import { MemoryStudioStore } from '../infrastructure/workspace/StudioStore'
+import { WorkspaceSession } from '../application/workspace/directory'
+import { createWorkspaceService } from './wiring/workspace'
+import { InMemoryEditionStore } from '../infrastructure/preview/InMemoryEditionStore'
+import { RandomIdGenerator } from '../infrastructure/platform/randomIdGenerator'
+import { scopeEntries, scopeModules, scopeChanges } from '../application/workspace/scopeLibrary'
+import { scopeResumes, scopeChat } from './wiring/workspaceScope'
+import type { ConversationRepositories, ConversationLibrary } from './wiring/conversation'
+import { createPreviewConversationState } from './previewConversation'
+import { ResumeEntryReferences } from '../infrastructure/persistence/resume/ResumeEntryReferences'
 import { describeAppInfo } from './buildInfo'
 import { createAppSettingsService, createBackupService } from './wiring/appSettings'
 import { createSeedDataService } from './wiring/seed'
@@ -35,7 +45,10 @@ import {
   InMemoryProviderConfigRepository,
   InMemorySecretStore,
 } from '../infrastructure/preview/inMemoryRepositories'
-import { FakeClock, SequentialIdGenerator } from '../infrastructure/preview/deterministicEnvironment'
+import {
+  FakeClock,
+  SequentialIdGenerator,
+} from '../infrastructure/preview/deterministicEnvironment'
 import {
   PREVIEW_PROBE_SCRIPT,
   PREVIEW_PROVIDER_CREDENTIAL,
@@ -94,7 +107,14 @@ function readUnconfiguredProviders(): boolean {
 }
 
 /** The library and resume capabilities over the shared preview state. */
-function createPreviewLibraryServices(state: PreviewConversationState): {
+function createPreviewLibraryServices(
+  state: Pick<PreviewConversationState, 'clock' | 'measurer' | 'pdfExporter' | 'pdfSaver'> &
+    ConversationRepositories &
+    ConversationLibrary,
+  session: WorkspaceSession,
+  editions: InMemoryEditionStore,
+  desk: ReturnType<typeof createWorkspaceService>['desk'],
+): {
   readonly info: CompositionRoot['info']
   readonly resume: CompositionRoot['resume']
   readonly libraryChanges: CompositionRoot['libraryChanges']
@@ -106,7 +126,7 @@ function createPreviewLibraryServices(state: PreviewConversationState): {
     resumes: state.resumes,
     changes: state.changes,
     clock: state.clock,
-    ids: new SequentialIdGenerator('preview-info'),
+    ids: session.ids,
   })
   return {
     info,
@@ -120,11 +140,16 @@ function createPreviewLibraryServices(state: PreviewConversationState): {
       updateInfoEntry: info.updateEntry,
       measurer: state.measurer,
       clock: new FakeClock(),
-      ids: new SequentialIdGenerator('preview-resume'),
+      ids: session.ids,
+      editions,
+      desk,
     }),
     // The preview renders with the real bundled fonts (loaded on first use) and
     // saves through the browser's download list instead of a native dialog.
     export: createExportService({
+      editions,
+      clock: state.clock,
+      ids: session.ids,
       resumes: state.resumes,
       entries: state.entries,
       customModules: state.customModules,
@@ -142,9 +167,7 @@ function createPreviewProviders(deps: {
   readonly secrets: SecretStore
   readonly unconfigured: boolean
 }): ProviderService {
-  const providers = new InMemoryProviderConfigRepository(
-    deps.unconfigured ? [] : PREVIEW_PROVIDERS,
-  )
+  const providers = new InMemoryProviderConfigRepository(deps.unconfigured ? [] : PREVIEW_PROVIDERS)
   const clock = new FakeClock()
   const ids = new SequentialIdGenerator('preview-provider')
   return createProviderService({
@@ -163,6 +186,10 @@ function createPreviewProviders(deps: {
 
 /** The memory state a preview window keeps across a settings rebuild. */
 interface PreviewState {
+  readonly workspace: ReturnType<typeof createWorkspaceService>
+  readonly data: PreviewConversationState
+  readonly store: MemoryStudioStore
+  readonly archives: Map<string, InMemoryEditionStore>
   readonly settings: InMemoryAppSettingsRepository
   readonly secrets: InMemorySecretStore
   readonly lastOpenedConversation: InMemoryLastOpenedConversationStore
@@ -177,19 +204,67 @@ interface PreviewState {
 
 let windowState: PreviewState | null = null
 
-function createPreviewState(): PreviewState {
+function createPreviewState(previous?: PreviewState): PreviewState {
   const unconfigured = readUnconfiguredProviders()
-  const settings = new InMemoryAppSettingsRepository(
-    unconfigured ? { ...PREVIEW_SETTINGS, activeProviderId: null } : PREVIEW_SETTINGS,
+  const settings =
+    previous?.settings ??
+    new InMemoryAppSettingsRepository(
+      unconfigured ? { ...PREVIEW_SETTINGS, activeProviderId: null } : PREVIEW_SETTINGS,
+    )
+  const secrets =
+    previous?.secrets ??
+    new InMemorySecretStore(
+      unconfigured
+        ? []
+        : PREVIEW_PROVIDERS.map(
+            (config) => [config.secretRef, PREVIEW_PROVIDER_CREDENTIAL] as const,
+          ),
+    )
+  const data = previous?.data ?? createPreviewConversationState()
+  const store = previous?.store ?? new MemoryStudioStore()
+  const directory = previous?.workspace.session.snapshot()
+  const session = new WorkspaceSession(
+    store,
+    new RandomIdGenerator(),
+    directory,
+    store.version('directory'),
   )
-  const secrets = new InMemorySecretStore(
-    unconfigured
-      ? []
-      : PREVIEW_PROVIDERS.map((config) => [config.secretRef, PREVIEW_PROVIDER_CREDENTIAL] as const),
+  const archives = previous?.archives ?? new Map<string, InMemoryEditionStore>()
+  const editions = archives.get(session.id) ?? new InMemoryEditionStore()
+  archives.set(session.id, editions)
+  const repositories = scopeChat(data, session)
+  const resumes = scopeResumes(data.resumes, session)
+  const workspace = createWorkspaceService(
+    session,
+    repositories.jobPostings,
+    data.entries,
+    resumes,
+    data.clock,
   )
-  const conversation = createPreviewConversationService(readReplay())
-  const library = createPreviewLibraryServices(conversation.state)
+  const ports = {
+    entries: scopeEntries(data.entries, session),
+    customModules: scopeModules(data.customModules, session),
+    changes: scopeChanges(data.changes, session),
+    resumes,
+    measurer: data.measurer,
+    references: new ResumeEntryReferences(resumes),
+  }
+  const conversation = createPreviewConversationService({
+    ...readReplay(),
+    state: data,
+    scoped: { repositories, library: ports, workspace, editions, ids: session.ids },
+  })
+  const library = createPreviewLibraryServices(
+    { ...data, ...repositories, ...ports },
+    session,
+    editions,
+    workspace.desk,
+  )
   return {
+    workspace,
+    data,
+    store,
+    archives,
     settings,
     secrets,
     // The preview starts on the scripted session, the same way a returning
@@ -222,9 +297,15 @@ export interface PreviewRootOptions {
 }
 
 export function createPreviewRoot(options: PreviewRootOptions = {}): CompositionRoot {
-  if (options.preserveState === true) windowState ??= createPreviewState()
+  if (options.preserveState === true) {
+    if (!windowState) windowState = createPreviewState()
+    else if (windowState.workspace.session.id !== windowState.workspace.session.snapshot().active) {
+      windowState = createPreviewState(windowState)
+    }
+  }
   const state = windowState ?? createPreviewState()
   return {
+    workspace: state.workspace,
     appInfo: describeAppInfo({ runtime: 'browser', databaseFile: null }),
     settings: createAppSettingsService({ repository: state.settings }),
     // Memory data has no file to export and nothing to clear on disk. The

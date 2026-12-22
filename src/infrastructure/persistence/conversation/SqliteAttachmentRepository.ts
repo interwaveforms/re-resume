@@ -17,7 +17,7 @@ const COLUMNS =
 export class SqliteAttachmentRepository implements AttachmentRepository {
   readonly #database: SqlDatabase
 
-  constructor(database: SqlDatabase) {
+  constructor(database: SqlDatabase, private readonly workspaceId = 'home') {
     this.#database = database
   }
 
@@ -32,8 +32,9 @@ export class SqliteAttachmentRepository implements AttachmentRepository {
 
   async findBySha256(sha256: string): Promise<Attachment | null> {
     const rows = await this.#database.select<AttachmentRow>(
-      `SELECT ${COLUMNS} FROM attachment WHERE sha256 = $1`,
-      [sha256],
+      `SELECT ${COLUMNS} FROM attachment WHERE sha256 = $1 AND
+       CASE WHEN substr(id, 1, 3) = 'ws_' THEN substr(id, 4, instr(substr(id, 4), '_') - 1) ELSE 'home' END = $2`,
+      [sha256, this.workspaceId],
     )
     const row = rows[0]
     return row === undefined ? null : fromAttachmentRow(row)

@@ -1,12 +1,12 @@
 /**
  * @file frames
- * @description The stream-frame vocabulary both provider adapters share: how an
- * error body is drained, how a server-sent frame is parsed, and how a JSON
+ * @description The stream-frame vocabulary both provider adapters share: how a
+ * failure is described, how a server-sent frame is parsed, and how a JSON
  * value is held to the object shape the event mappings read.
  *
  * Responsibilities:
  * - Parse one server-sent frame or refuse it with a model-readable error
- * - Drain an error body without letting a transport failure replace the status
+ * - Release a rejected response without exposing untrusted diagnostics
  *
  * Constraints:
  * - Every failure here is a `ModelCallError` marked non-retryable: a malformed
@@ -14,26 +14,34 @@
  *   reading the same stream twice.
  */
 
-import { drainChunksAsText } from '../TauriHttpClient'
+import type { ContentPart } from '../../../domain/generation/ports/ModelProvider'
 import type { OutboundStream } from '../TauriHttpClient'
-import { ERROR_BODY_CHAR_LIMIT, ModelCallError } from './errors'
+import { ModelCallError } from './errors'
 
-/** Drains an error response body; the status is the diagnostic that matters. */
-export async function readErrorBody(response: OutboundStream): Promise<string> {
+/** Never display or persist an upstream error payload, even truncated. */
+export async function responseDiagnostic(response: OutboundStream): Promise<string> {
   try {
-    return await drainChunksAsText(response.chunks(), ERROR_BODY_CHAR_LIMIT)
+    await response.close?.()
   } catch {
-    // An unreadable body is not allowed to replace the status with a
-    // transport failure.
-    return ''
+    return '服务拒绝了请求，响应已中断。'
+  }
+  switch (response.status) {
+    case 401: return 'API Key 无效或已过期，请重新填写。'
+    case 402: return '服务余额不足，请检查账户。'
+    case 403: return '当前账户没有权限，请检查服务地域和模型授权。'
+    case 404: return '未找到接口或模型，请检查模型 ID。'
+    case 429: return '请求频率过高或配额不足。'
+    case 400:
+    case 422: return '模型不接受本次输入，请核对模型 ID、工具和图片支持。'
+    default: return response.status >= 500 ? '服务暂时不可用，请稍后重试。' : '服务没有接受本次请求。'
   }
 }
 
 export function parseJsonFrame(data: string): unknown {
   try {
     return JSON.parse(data)
-  } catch (failure) {
-    throw new ModelCallError(`模型流返回了不是合法 JSON 的帧：${describeThrown(failure)}`, {
+  } catch {
+    throw new ModelCallError('模型流返回了不是合法 JSON 的帧。', {
       retryable: false,
       status: null,
     })
@@ -50,6 +58,7 @@ export function requireRecord(value: unknown, what: string): Record<string, unkn
   return value as Record<string, unknown>
 }
 
-function describeThrown(error: unknown): string {
-  return error instanceof Error ? `${error.name}: ${error.message}` : String(error)
+/** Tool results from older contexts may not carry enough data for native replay. */
+export function isReplayableResult(part: ContentPart): part is Extract<ContentPart, { kind: 'toolResult' }> & { argsJson: string } {
+  return part.kind === 'toolResult' && part.argsJson !== undefined
 }

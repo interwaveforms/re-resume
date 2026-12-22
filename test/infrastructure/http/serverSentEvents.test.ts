@@ -49,6 +49,10 @@ describe('server-sent event framing', () => {
     expect(events).toEqual(['payload'])
   })
 
+  it('preserves field whitespace and CR delimiters split at any byte', async () => {
+    expect(await collectSliced('data:  你好  \r\ndata: 尾\r\n\r\ndata: end\r\r', 1)).toEqual([' 你好  \n尾', 'end'])
+  })
+
   it('dispatches a frame left unterminated at end of stream', async () => {
     const events = await collect('data: complete\n\ndata: truncated')
 

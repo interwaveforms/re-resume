@@ -29,7 +29,7 @@ export const THEMES: readonly ThemeDescriptor[] = [
     id: 'apple',
     label: 'Apple',
     description: '大圆角、胶囊按钮与克制的发丝分隔线',
-    swatch: { light: '#f5f5f7', dark: '#14171c', accent: '#007aff' },
+    swatch: { light: '#f1f3f6', dark: '#17191e', accent: '#365fd7' },
   },
   {
     id: 'doubao',

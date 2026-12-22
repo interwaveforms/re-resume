@@ -35,13 +35,14 @@ import {
   modelCallErrorForStatus,
   modelCallErrorForThrown,
   readRetryAfterSeconds,
+  streamFailure,
 } from './errors'
-import { parseJsonFrame, readErrorBody, requireRecord } from './frames'
+import { isReplayableResult, parseJsonFrame, responseDiagnostic, requireRecord } from './frames'
 import { MAX_REQUEST_BODY_CHARACTER_LENGTH, baseUrlEndpoint } from './httpTypes'
 
 const MESSAGES_PATH = '/v1/messages'
 const API_VERSION = '2023-06-01'
-const ENDPOINT_LABEL = 'Anthropic messages endpoint'
+const ENDPOINT_LABEL = 'Anthropic 接口'
 /** The wire format's own default when a caller has no opinion. */
 const DEFAULT_MAX_OUTPUT_TOKENS = 4096
 
@@ -59,6 +60,7 @@ export interface AnthropicProviderConfig {
 }
 
 interface OpenToolCall {
+  readonly callId?: string
   readonly name: string
   argsJson: string
 }
@@ -122,7 +124,7 @@ async function* streamMessages(
     throw modelCallErrorForStatus(
       ENDPOINT_LABEL,
       response.status,
-      await readErrorBody(response),
+      await responseDiagnostic(response),
       readRetryAfterSeconds(response.headers),
     )
   }
@@ -179,10 +181,7 @@ function applyStreamEvent(
       readMessageDeltaUsage(event, usage)
       return flushUsageChunk(usage)
     case 'error':
-      throw new ModelCallError(`模型服务在流中报告错误：${JSON.stringify(event.error)}`, {
-        retryable: false,
-        status: null,
-      })
+      throw streamFailure(event.error)
     default:
       // ping and the event types this adapter has no meaning for.
       return []
@@ -261,7 +260,8 @@ function openToolUseBlock(
       status: null,
     })
   }
-  openToolCalls.set(readBlockIndex(event), { name, argsJson: '' })
+  const id = typeof block.id === 'string' && block.id ? { callId: block.id } : {}
+  openToolCalls.set(readBlockIndex(event), { ...id, name, argsJson: '' })
 }
 
 function closeToolUseBlock(
@@ -272,7 +272,7 @@ function closeToolUseBlock(
   const open = openToolCalls.get(index)
   if (open === undefined) return null
   openToolCalls.delete(index)
-  return { type: 'toolCall', name: open.name, argsJson: open.argsJson === '' ? '{}' : open.argsJson }
+  return { type: 'toolCall', ...open, argsJson: open.argsJson || '{}' }
 }
 
 /** In block order, so a stream that stops between two calls still emits both. */
@@ -284,8 +284,8 @@ function closeEveryOpenToolCall(openToolCalls: Map<number, OpenToolCall>): Model
     openToolCalls.delete(index)
     chunks.push({
       type: 'toolCall',
-      name: open.name,
-      argsJson: open.argsJson === '' ? '{}' : open.argsJson,
+      ...open,
+      argsJson: open.argsJson || '{}',
     })
   }
   return chunks
@@ -296,13 +296,27 @@ function buildRequestBody(
   request: ChatRequest,
   tools: readonly ToolSchema[],
 ): string {
+  const messages: { role: string; content: Record<string, unknown>[] }[] = []
+  for (const { role, parts } of request.messages) {
+    if (role === 'user' && parts.length && parts.every(isReplayableResult)) {
+      const previous = messages[messages.length - 1]
+      const assistant = previous?.role === 'assistant' ? previous : { role: 'assistant', content: [] as Record<string, unknown>[] }
+      if (previous !== assistant) messages.push(assistant)
+      const results = parts.map((part, index) => {
+        const id = part.callId ?? `toolu_${messages.length}_${index}`
+        const input = requireRecord(parseJsonFrame(part.argsJson || '{}'), 'tool_use.input')
+        assistant.content.push({ type: 'tool_use', id, name: part.toolName, input })
+        return { type: 'tool_result', tool_use_id: id, content: part.content }
+      })
+      messages.push({ role: 'user', content: results })
+      continue
+    }
+    messages.push({ role, content: renderContent(config, parts) })
+  }
   const body: Record<string, unknown> = {
     model: config.modelId,
     max_tokens: request.maxOutputTokens ?? config.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
-    messages: request.messages.map((message) => ({
-      role: message.role,
-      content: renderContent(config, message.parts),
-    })),
+    messages,
     stream: true,
   }
   if (request.system !== null && request.system !== '') body.system = request.system
@@ -327,7 +341,7 @@ function buildRequestBody(
 function renderContent(
   config: AnthropicProviderConfig,
   parts: readonly ContentPart[],
-): readonly Record<string, unknown>[] {
+): Record<string, unknown>[] {
   const content: Record<string, unknown>[] = []
   for (const part of parts) {
     if (part.kind === 'text') {

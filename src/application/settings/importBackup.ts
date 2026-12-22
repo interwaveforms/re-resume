@@ -26,6 +26,8 @@ import type { BackupStore } from '../../domain/backup/ports/BackupStore'
 import { base64ToBytes } from '../../domain/shared/base64'
 import type { FileStore } from '../../domain/conversation/ports/FileStore'
 import type { SecretStore } from '../../domain/generation/ports/SecretStore'
+import { providerSecretRef } from '../../domain/settings/ProviderConfig'
+import { parseDirectory } from '../workspace/directory'
 
 export interface ImportBackupDeps {
   readonly backup: BackupStore
@@ -38,19 +40,32 @@ export async function importBackup(
   deps: ImportBackupDeps,
   raw: unknown,
 ): Promise<BackupImportSummary> {
-  const document: BackupDocument = parseBackupDocument(raw)
+  const document: BackupDocument = checkedBackup(raw)
   for (const attachment of document.attachments) {
     const bytes = base64ToBytes(attachment.bytesBase64)
     await deps.files.write(String(attachment.row.storage_name), bytes)
   }
-  await deps.backup.replaceAll(document.tables)
+  // Imported references must never select a credential from this installation.
+  const providers = (document.tables.provider_config ?? []).map((row) => ({
+    ...row, secret_ref: providerSecretRef(String(row.id), 'session'),
+  }))
+  for (const row of providers) await deps.secrets.remove(row.secret_ref)
+  await deps.backup.replaceAll({ ...document.tables, provider_config: providers })
   for (const provider of document.tables.provider_config ?? []) {
-    await deps.secrets.remove(String(provider.secret_ref))
+    const legacy = providerSecretRef(String(provider.id))
+    if (legacy === provider.secret_ref) await deps.secrets.remove(legacy)
   }
   return summarizeBackupDocument(document)
 }
 
+function checkedBackup(raw: unknown): BackupDocument {
+  const backup = parseBackupDocument(raw)
+  const row = backup.tables.studio_state?.find((entry) => entry.id === 'directory')
+  if (row) parseDirectory(JSON.parse(String(row.state_json)))
+  return backup
+}
+
 /** Validates without writing, for the confirmation step before a restore. */
 export function inspectBackup(raw: unknown): BackupImportSummary {
-  return summarizeBackupDocument(parseBackupDocument(raw))
+  return summarizeBackupDocument(checkedBackup(raw))
 }

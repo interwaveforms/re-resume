@@ -43,6 +43,15 @@ export interface ResumeSnapshot {
   readonly createdAt: DateTime
 }
 
+/** Sequence, not repository order, identifies the published snapshot. */
+export function newestSnapshot(resume: { readonly snapshots: readonly ResumeSnapshot[] }): ResumeSnapshot | undefined {
+  let newest: ResumeSnapshot | undefined
+  for (const snapshot of resume.snapshots) {
+    if (newest === undefined || snapshot.seq > newest.seq) newest = snapshot
+  }
+  return newest
+}
+
 /** New snapshots continue the sequence; a resume numbers them from 1. */
 export function nextSnapshotSeq(existing: readonly ResumeSnapshot[]): number {
   let highest = 0

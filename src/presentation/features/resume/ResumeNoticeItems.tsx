@@ -5,6 +5,7 @@
  * list and not a tree of conditions.
  */
 
+import { useState } from 'react'
 import type { MissingReference } from '../../../domain/resume/MissingReference'
 import { Button } from '../../app/components/Button'
 import { Notice } from '../../app/components/Notice'
@@ -90,24 +91,38 @@ export function ActionErrorNotice() {
 }
 
 export function MissingReferencesNotice() {
-  const missing = useResumeStore((state) => state.materialized?.missingReferences ?? [])
+  const [expanded, setExpanded] = useState(false)
+  const missing = useResumeStore((state) => state.materialized?.missingReferences)
+  const resume = useResumeStore((state) => state.resume)
+  const entries = useResumeStore((state) => state.entries)
+  const modules = useResumeStore((state) => state.customModules)
+  const ids = new Set(entries.map((entry) => entry.id))
+  const moduleIds = new Set(modules.map((module) => module.id))
+  const detached = resume?.document.sections.flatMap((section) => {
+    const names = (section.entrySnapshots ?? []).filter((entry) => !ids.has(entry.id)).map((entry) => entry.title)
+    if (section.moduleSnapshot && !moduleIds.has(section.moduleSnapshot.id)) names.push(section.moduleSnapshot.name)
+    return names
+  }) ?? []
   const setActiveTab = useResumeStore((state) => state.setActiveTab)
   const selectSection = useResumeStore((state) => state.selectSection)
   const requestSection = useResumeStore((state) => state.requestSection)
-  if (missing.length === 0) return null
-  const visible = missing.slice(0, 4)
+  const note = detached.length > 0 ? (
+    <p>已保留选入时的快照。信息库中缺少 {detached.length} 项：{detached.slice(0, 3).join('、')}{detached.length > 3 ? '…' : ''}。</p>
+  ) : null
+  if (!missing?.length) return note && <Notice tone="info" title="部分资料来源已删除">{note}</Notice>
   return (
     <Notice
       tone="warning"
       title={`${missing.length.toString()} 处引用已失效`}
       actions={
-        <Button size="small" variant="secondary" onClick={() => setActiveTab('composition')}>
-          去组合里处理
+        <Button size="small" variant="secondary" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {expanded ? '收起' : '查看详情'}
         </Button>
       }
     >
-      <ul className="studio-reference-list">
-        {visible.map((reference, index) => (
+      {note}
+      {expanded && <ul className="studio-reference-list">
+        {missing.map((reference, index) => (
           <li key={`${reference.kind}-${index.toString()}`}>
             <span>{missingReferenceText(reference)}</span>
             {isLocatable(reference) && 'sectionId' in reference ? (
@@ -125,10 +140,7 @@ export function MissingReferencesNotice() {
             ) : null}
           </li>
         ))}
-        {missing.length > visible.length ? (
-          <li className="studio-reference-more">还有 {missing.length - visible.length} 处</li>
-        ) : null}
-      </ul>
+      </ul>}
     </Notice>
   )
 }

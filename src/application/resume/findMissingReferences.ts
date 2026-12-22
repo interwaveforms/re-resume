@@ -18,6 +18,7 @@ import type { MissingReference } from '../../domain/resume/MissingReference'
 import type { Resume } from '../../domain/resume/Resume'
 import type { ResumeOverride } from '../../domain/resume/ResumeOverride'
 import type { ResumeSection } from '../../domain/resume/ResumeSection'
+import { newestSnapshot } from '../../domain/resume/ResumeSnapshot'
 import { getTemplate } from '../../domain/resume/Template'
 import type { ResumeId } from '../../domain/shared/branded-id'
 import type { ResumeStoreDeps } from './resumeSource'
@@ -49,6 +50,9 @@ export async function missingReferencesOf(
   deps: FindMissingReferencesDeps,
   resume: Resume,
 ): Promise<readonly MissingReference[]> {
+  if (resume.status === 'frozen') {
+    return newestSnapshot(resume)?.materialized.missingReferences ?? []
+  }
   const missing: MissingReference[] = []
   if (getTemplate(resume.document.templateId) === null) {
     missing.push({ kind: 'template', templateId: resume.document.templateId })
@@ -65,6 +69,8 @@ export async function missingReferencesOf(
     (left, right) => left.sortOrder - right.sortOrder,
   )
   for (const section of sections) {
+    for (const entry of section.entrySnapshots ?? []) entryIds.add(entry.id)
+    if (section.moduleSnapshot) moduleIds.add(section.moduleSnapshot.id)
     pushMissingCustomModule(section, moduleIds, missing)
     pushMissingEntries(section, entryIds, missing)
   }

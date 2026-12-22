@@ -1,0 +1,125 @@
+/** The inspector scrolls with the studio; only its thumbnail strip scrolls sideways. */
+.photo-panel {
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-size-xs);
+}
+
+.photo-row,
+.photo-actions,
+.photo-list {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.photo-row,
+.photo-actions {
+  flex-wrap: wrap;
+}
+
+.photo-row {
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+
+.photo-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.photo-options > button,
+.photo-list > button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-1);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  background: var(--surface-raised);
+  font-size: var(--text-size-sm);
+  font-weight: 600;
+  transition: border-color var(--duration-fast), background-color var(--duration-fast);
+}
+
+.photo-options svg {
+  height: 22px;
+  width: 22px;
+  color: var(--accent-text);
+}
+
+.photo-options small,
+.photo-list span {
+  font-size: var(--text-size-xs);
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+
+.photo-list {
+  overflow-x: auto;
+  padding: 3px;
+}
+
+.photo-list > button {
+  flex: 0 0 68px;
+  padding: var(--space-1);
+}
+
+.photo-options > button:disabled,
+.photo-list > button:disabled {
+  opacity: 0.6;
+}
+
+.photo-options > button:enabled:hover,
+.photo-list > button:enabled:hover,
+.photo-list > button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.photo-list img {
+  width: 56px;
+  height: 40px;
+  object-fit: contain;
+}
+
+.photo-inspector {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.photo-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+}
+
+.photo-preview > img {
+  width: 100%;
+  height: 104px;
+  object-fit: contain;
+}
+
+.photo-preview > svg {
+  height: 104px;
+  background: #fff;
+  box-shadow: var(--shadow-sm);
+}
+
+.photo-panel .photo-remove {
+  margin-left: auto;
+  color: var(--status-danger);
+}
+
+.photo-panel .photo-warning {
+  color: var(--status-warning);
+  line-height: 1.5;
+}

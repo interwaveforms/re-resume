@@ -37,7 +37,7 @@ export const technical: TemplateDefinition = {
     columnGutter: 12,
   },
   defaults: {
-    appearance: appearanceFor('green', 'accentBar', 14),
+    appearance: { ...appearanceFor('green', 'accentBar', 14), graphics: 'line' },
     pageSetup: pageSetupFor(64, 1),
   },
 }

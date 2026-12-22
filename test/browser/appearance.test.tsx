@@ -61,12 +61,10 @@ describe('appearance in a browser', () => {
     expect(dark).not.toBe('rgba(0, 0, 0, 0)')
   })
 
-  it('multiplies the type scale by the interface scale', () => {
-    applyAppearance({ ...DEFAULT_APP_SETTINGS, uiScale: 1.25 })
-
-    const body = getComputedStyle(document.body)
-    expect(document.documentElement.style.getPropertyValue('--ui-scale')).toBe('1.25')
-    expect(body.fontSize).toBe('16.25px')
+  it.each([0.8, 1, 1.25, 1.4])('scales the 14px UI baseline at %s', (uiScale) => {
+    applyAppearance({ ...DEFAULT_APP_SETTINGS, uiScale })
+    expect(document.documentElement.style.getPropertyValue('--ui-scale')).toBe(String(uiScale))
+    expect(Number.parseFloat(getComputedStyle(document.body).fontSize)).toBeCloseTo(14 * uiScale, 4)
   })
 
   it('honours the reduced-motion preference through the data attribute', () => {

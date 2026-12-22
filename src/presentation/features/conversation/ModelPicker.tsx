@@ -2,7 +2,7 @@
  * @file ModelPicker
  * @description The model-service control in the conversation header. It lists
  * the configured services, switches the one serving requests, runs the
- * three-second connectivity probe, and turns into a setup entry when nothing is
+ * connectivity probe, and turns into a setup entry when nothing is
  * configured.
  *
  * Constraints:
@@ -13,7 +13,8 @@
  */
 
 import { useState } from 'react'
-import { useApplicationRebuild } from '../../app/ApplicationServicesProvider'
+import { useApplicationRebuild, useServices } from '../../app/ApplicationServicesProvider'
+import { canUseProvider } from '../../../application/settings/providerConfiguration'
 import { Badge } from '../../app/components/Badge'
 import { Button } from '../../app/components/Button'
 import { Popover } from '../../app/components/Popover'
@@ -43,7 +44,7 @@ function ProviderOption({ entry, selected, onSelect }: ProviderOptionProps) {
         <span className="provider-option-name">{entry.config.name}</span>
         <span className="provider-option-model">{entry.config.modelId}</span>
       </span>
-      {entry.hasCredential ? null : <Badge tone="warning">缺少密钥</Badge>}
+      {canUseProvider(entry) ? null : <Badge tone="warning">需要密钥</Badge>}
       {selected ? (
         <span className="provider-option-mark" aria-hidden="true">
           <FeatureIcon name="check-circle" size={15} />
@@ -67,7 +68,7 @@ function ProviderProbe({ active, probe, testing, onTest }: ProviderProbeProps) {
         size="small"
         variant="secondary"
         onClick={onTest}
-        disabled={testing || !active.hasCredential}
+        disabled={testing || !canUseProvider(active)}
         loading={testing}
       >
         测试连接
@@ -89,6 +90,7 @@ function ProviderProbe({ active, probe, testing, onTest }: ProviderProbeProps) {
 
 export function ModelPicker() {
   const rebuild = useApplicationRebuild()
+  const preview = useServices().appInfo.runtime === 'browser'
   const openSettings = useShellStore((state) => state.openSettings)
   const providers = useProviderStore((state) => state.providers)
   const activeProviderId = useProviderStore((state) => state.activeProviderId)
@@ -142,7 +144,9 @@ export function ModelPicker() {
       </button>
       <Popover open={open} label="模型服务" align="end" onClose={() => setOpen(false)}>
         <p className="popover-title">模型服务</p>
-        <p className="popover-body">助手将通过选中的服务生成回答，切换后立即生效。</p>
+        <p className="popover-body">
+          {preview ? '浏览器预览使用模拟回答，不会连接真实模型。' : '对话发给选中的服务。测试连接会发送短消息，可能计费。'}
+        </p>
         <div className="provider-list" role="listbox" aria-label="已配置的模型服务">
           {providers.map((entry) => {
             const selected = entry.config.id === activeProviderId
@@ -152,6 +156,11 @@ export function ModelPicker() {
                 entry={entry}
                 selected={selected}
                 onSelect={() => {
+                  if (!canUseProvider(entry)) {
+                    setOpen(false)
+                    openSettings('model')
+                    return
+                  }
                   if (selected) {
                     setOpen(false)
                     return

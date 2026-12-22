@@ -8,6 +8,7 @@
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import Konva from 'konva'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { ApplicationServicesProvider } from '../../src/presentation/app/ApplicationServicesProvider'
@@ -76,6 +77,15 @@ function editableBlockPoint(): BlockPoint {
   const canvas = document.querySelector<HTMLCanvasElement>('.resume-panel canvas')
   if (canvas === null) throw new Error('The resume canvas did not mount.')
   const canvasBox = canvas.getBoundingClientRect()
+  // A resize changes the DOM bounds before Konva has painted its hit graph.
+  // Dispatch only when this block, not the previous zoom's block, is hittable.
+  const stage = Konva.stages.find((item) => item.container().contains(canvas))
+  const hit = stage?.getIntersection({
+    x: rect.left + Math.min(rect.width / 2, 24),
+    y: rect.top + Math.min(rect.height / 2, 6),
+  })
+  expect(hit?.y()).toBeCloseTo(rect.top, 1)
+  expect(hit?.width()).toBeCloseTo(rect.width, 1)
   return {
     blockId: block.blockId,
     x: canvasBox.left + rect.left + Math.min(rect.width / 2, 24),
@@ -120,7 +130,7 @@ describe('resume canvas in a browser', () => {
     const canvas = await canvasElement()
     await waitFor(() => expect(canvas.width).toBeGreaterThan(0))
 
-    const point = editableBlockPoint()
+    const point = await waitFor(editableBlockPoint)
     await act(async () => {
       doubleClickStage(canvas, point)
     })
@@ -151,7 +161,7 @@ describe('resume canvas in a browser', () => {
     renderPanel(studio.root)
     await waitFor(() => expect(useResumeStore.getState().loadStatus).toBe('ready'), { timeout: 5000 })
     const canvas = await canvasElement()
-    const point = editableBlockPoint()
+    const point = await waitFor(editableBlockPoint)
 
     await act(async () => {
       doubleClickStage(canvas, point)

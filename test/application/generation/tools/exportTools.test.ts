@@ -1,7 +1,7 @@
 /**
  * @file exportTools.test
  * @description The export tool end to end against the in-memory pack: the
- * registry entry, the schema the model reads, the saved-path result, the
+ * registry entry, the schema the model reads, the path-free result, the
  * cancelled dialog result, the domain refusal and the read-only contract (no
  * revision and no change record, so the export never enters the undo chain).
  */
@@ -22,9 +22,8 @@ import {
 import type { ToolCallResult } from '../../../support/toolBed'
 
 interface ExportToolValue {
-  readonly savedPath: string | null
+  readonly saved: boolean
   readonly cancelled: boolean
-  readonly suggestedFileName: string
   readonly pageCount: number
   readonly frozen: boolean
   readonly overflows: number
@@ -56,7 +55,7 @@ describe('the exportPdf tool', () => {
     })
   })
 
-  it('exports the seeded resume and returns the path the saver wrote', async () => {
+  it('reports success without exposing the local destination to the model', async () => {
     const bed = createToolBed()
     const conversation = await createToolConversation(bed)
     const resumes = await bed.resumes.listAll()
@@ -74,7 +73,9 @@ describe('the exportPdf tool', () => {
     )
 
     const value = exportValue(result)
-    expect(value.savedPath).toBe('C:\\exports\\resume.pdf')
+    expect(value.saved).toBe(true)
+    expect(value).not.toHaveProperty('savedPath')
+    expect(value).not.toHaveProperty('suggestedFileName')
     expect(value.cancelled).toBe(false)
     expect(value.pageCount).toBeGreaterThan(0)
     expect(value.warnings).toContain('draft-exported')
@@ -98,7 +99,8 @@ describe('the exportPdf tool', () => {
       await invokeTool(bed, 'exportPdf', { resumeId: resume.id }, toolContextOf(bed, conversation)),
     )
 
-    expect(value.savedPath).toBeNull()
+    expect(value.saved).toBe(false)
+    expect(value).not.toHaveProperty('savedPath')
     expect(value.cancelled).toBe(true)
     expect(value.pageCount).toBeGreaterThan(0)
   })

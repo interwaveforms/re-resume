@@ -36,11 +36,15 @@ export function Popover({ open, label, align = 'start', onClose, children }: Pop
     const onPointerDown = (event: PointerEvent): void => {
       const panel = panelRef.current
       if (panel === null) return
+      // The trigger toggles its own state on click; closing on its pointerdown
+      // would immediately reopen the same popover.
       if (event.target instanceof Node && panel.contains(event.target)) return
+      const trigger = panel.previousElementSibling
+      if (trigger?.matches('button[aria-haspopup="dialog"]') && event.target instanceof Node && trigger.contains(event.target)) return
       onCloseRef.current()
     }
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') return
+      if (event.key !== 'Escape' || event.isComposing) return
       event.preventDefault()
       onCloseRef.current()
     }

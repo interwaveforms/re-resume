@@ -14,6 +14,8 @@ import type { Resume } from '../../../domain/resume/Resume'
 import type { ResumeSection } from '../../../domain/resume/ResumeSection'
 import type { InfoEntryId } from '../../../domain/shared/branded-id'
 import { Button } from '../../app/components/Button'
+import { Dialog } from '../../app/components/Dialog'
+import { showToast } from '../../app/stores/toastStore'
 import { CompositionEntryRow } from './CompositionEntryRow'
 import { CompositionSectionTitle } from './CompositionSectionTitle'
 import { ResumeIcon } from './resumeIcons'
@@ -62,6 +64,7 @@ export function CompositionSectionRow({
 }: CompositionSectionRowProps) {
   const setSectionSelection = useResumeStore((state) => state.setSectionSelection)
   const [expanded, setExpanded] = useState(false)
+  const [syncOpen, setSyncOpen] = useState(false)
 
   const resolvedEntries = resolvedSectionEntries(section, entriesById)
   const missingEntries = resolvedEntries.filter((entry) => entry === null).length
@@ -159,6 +162,26 @@ export function CompositionSectionRow({
             >
               {limit === null ? '选择条目' : `选择条目（最多 ${limit.toString()} 条）`}
             </Button>
+            {section.entryIds.length > 0 || section.moduleKind === 'custom' ? (
+              <Button size="small" variant="ghost" disabled={busy} onClick={() => setSyncOpen(true)}>
+                同步本章
+              </Button>
+            ) : null}
+            <Dialog
+              open={syncOpen}
+              title={`同步「${heading}」`}
+              description="使用信息库中的最新内容替换本章已选资料。保留定制文案和顺序，不影响其他简历。同步后可撤销。"
+              confirmLabel="从信息库同步"
+              busy={busy}
+              onClose={() => setSyncOpen(false)}
+              onConfirm={() => {
+                void setSectionSelection(section.moduleKind, section.customModuleId, section.entryIds, true)
+                  .then((accepted) => {
+                    setSyncOpen(false)
+                    if (accepted) showToast('success', '已同步本章资料')
+                  })
+              }}
+            />
           </div>
         ) : null}
       </div>

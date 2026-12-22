@@ -27,6 +27,7 @@ import type { ModelProvider } from '../../../domain/generation/ports/ModelProvid
 import type { Clock } from '../../../domain/shared/Clock'
 import type { IdGenerator } from '../../../domain/shared/IdGenerator'
 import type { PdfExportDeps } from '../../export/exportPdf'
+import type { EditionStore } from '../../../domain/resume/ports/EditionStore'
 import type { InfoLibraryDeps } from '../../info/library'
 import type { ToolContext } from '../../../domain/generation/ports/ToolRegistry'
 import type { ResumeContentDeps } from '../../resume/resumeSource'
@@ -49,6 +50,7 @@ export interface ToolPackDeps {
   readonly pdfExporter: ResumePdfExporter
   /** The saver that opens the system dialog; a tool never writes a file silently. */
   readonly pdfSaver: PdfFileSaver
+  readonly editions?: EditionStore
 }
 
 /**
@@ -130,6 +132,9 @@ export function resumeContentDeps(deps: ToolPackDeps): ResumeContentDeps {
 export function pdfExportDeps(deps: ToolPackDeps): PdfExportDeps {
   return {
     ...resumeContentDeps(deps),
+    editions: deps.editions,
+    clock: deps.clock,
+    ids: deps.ids,
     exporter: deps.pdfExporter,
     saver: deps.pdfSaver,
     attachments: deps.attachments,

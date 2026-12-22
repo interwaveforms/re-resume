@@ -98,10 +98,10 @@ function aResumeValue(document: ResumeDocumentState, status: Resume['status'] = 
 }
 
 describe('template registry', () => {
-  it('ships the six bundled templates with unique identifiers', () => {
+  it('keeps the original templates first and ships twelve unique styles', () => {
     const templates = listTemplates()
-    expect(templates).toHaveLength(6)
-    expect(new Set(templates.map((template) => template.id)).size).toBe(6)
+    expect(templates).toHaveLength(12)
+    expect(new Set(templates.map((template) => template.id)).size).toBe(12)
     expect(templates.map((template) => template.name)).toEqual([
       '经典单栏',
       '强调头部',
@@ -109,6 +109,12 @@ describe('template registry', () => {
       '编辑排版风',
       '技术岗',
       '简洁极简',
+      '深海侧栏',
+      '青藤手记',
+      '分栏简报',
+      '杂志刊头',
+      '履历时间轴',
+      '典藏信笺',
     ])
     expect(templates.map((template) => template.id)).toContain(DEFAULT_TEMPLATE_ID)
   })
@@ -138,7 +144,7 @@ describe('template registry', () => {
     expect(getTemplate(asTemplateId('classic-single'))?.name).toBe('经典单栏')
     expect(getTemplate(asTemplateId('unknown'))).toBeNull()
     expect(resolveTemplate(asTemplateId('unknown')).id).toBe(DEFAULT_TEMPLATE_ID)
-    expect(TEMPLATE_REGISTRY.size).toBe(6)
+    expect(TEMPLATE_REGISTRY.size).toBe(12)
   })
 
   it('puts the sidebar modules in the first column of the sidebar template', () => {

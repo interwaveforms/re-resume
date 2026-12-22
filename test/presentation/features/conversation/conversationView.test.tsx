@@ -6,7 +6,7 @@
  * retry entry.
  */
 
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
@@ -80,7 +80,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  useConversationStore.getState().connect(null)
+  act(() => useConversationStore.getState().connect(null))
 })
 
 describe('the restored transcript', () => {
@@ -171,6 +171,19 @@ describe('the composer', () => {
     expect(await screen.findByText('收到。')).toBeInTheDocument()
   })
 
+  it('allows text-only messages when the chosen model cannot read images', async () => {
+    renderView(createPreviewRoot())
+    await screen.findByRole('button', { name: /当前模型服务：示例模型服务/ })
+    act(() => {
+      useProviderStore.setState((state) => ({
+        providers: state.providers.map((provider) => ({ ...provider, supportsImages: false })),
+      }))
+    })
+    const input = screen.getByRole('textbox', { name: '输入消息' })
+    fireEvent.change(input, { target: { value: '整理经历' } })
+    expect(screen.getByRole('button', { name: '发送消息' })).toBeEnabled()
+  })
+
   it('swaps send for stop and records the cancellation', async () => {
     const bed = createConversationBed()
     let release!: () => void
@@ -191,8 +204,15 @@ describe('the composer', () => {
     await waitFor(() => expect(useRunStore.getState().started).toBe(true))
 
     const stop = await screen.findByRole('button', { name: /停止/ })
-    fireEvent.click(stop)
-    release()
+    const transcript = within(screen.getByRole('log', { name: '对话消息' }))
+    try {
+      expect(await transcript.findByText('正在生成回答')).toBeVisible()
+      stop.focus()
+      fireEvent.click(stop)
+      expect(input).toHaveFocus()
+    } finally {
+      release()
+    }
 
     expect((await screen.findAllByText('已取消')).length).toBeGreaterThan(0)
     await waitFor(() => expect(useRunStore.getState().status).toBe('idle'))

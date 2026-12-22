@@ -1,6 +1,6 @@
 /**
  * @file goldenTemplates.test
- * @description The six bundled templates rendered from one fixture resume: the
+ * @description The original six templates rendered from one fixture resume: the
  * page count, the header height, the first section position and the two-column
  * geometry are pinned, so a token or spacing change that moves content is a
  * deliberate, reviewed diff rather than a silent layout drift.
@@ -18,6 +18,7 @@ import {
 } from '../../../src/application/resume/materializeDocument'
 import type { MaterializeInput } from '../../../src/application/resume/materializeDocument'
 import { listTemplates } from '../../../src/domain/resume/Template'
+import { applyTemplate } from '../../../src/application/resume/setTemplate'
 import { contentWidth } from '../../../src/domain/resume/PageSetup'
 import { FixtureTextMeasurer } from '../../../src/infrastructure/measurement/FixtureTextMeasurer'
 import {
@@ -85,7 +86,8 @@ function inputFor(templateId: string): MaterializeInput {
   const template = listTemplates().find((candidate) => candidate.id === templateId)
   if (template === undefined) throw new Error(`template ${templateId} missing`)
   return {
-    resume: aResume({ document: aDocument({ templateId: template.id }) }).resume,
+    // A template switch assigns the initial columns; layout respects later edits.
+    resume: aResume({ document: applyTemplate(aDocument(), template) }).resume,
     entries: entriesMap(),
     customModules: modulesMap(),
     template,
@@ -123,13 +125,14 @@ describe('golden template layouts', () => {
     }
   })
 
-  it('lays the sidebar template out in two columns and the rest in one', () => {
-    for (const golden of GOLDEN) {
-      const input = inputFor(golden.template)
+  it('honours every template column count without dropping selected content', () => {
+    for (const template of listTemplates()) {
+      const input = inputFor(template.id)
       const materialized = materializeDocument(input)
       const layout = layoutMaterializedDocument(input, materialized.blocks)
       const columns = new Set(layout.blocks.map((block) => block.columnIndex))
-      if (golden.template === 'two-column-sidebar') {
+      expect(layout.blocks.map((block) => block.blockId)).toEqual(materialized.blocks.map((block) => block.id))
+      if (template.tokens.sidebarMode) {
         expect([...columns].sort()).toEqual([1, 2])
       } else {
         expect([...columns]).toEqual([1])

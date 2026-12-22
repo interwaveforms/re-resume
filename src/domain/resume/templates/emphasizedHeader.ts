@@ -13,7 +13,7 @@ import { appearanceFor, pageSetupFor, styleToken } from './tokens'
 export const emphasizedHeader: TemplateDefinition = {
   id: asTemplateId('emphasized-header'),
   name: '强调头部',
-  description: '姓名放大到 24pt，联系信息分两行，头部带浅底块，突出个人品牌。',
+  description: '居中大字号姓名搭配方框标题，突出个人信息。',
   supports: { columns: [1] },
   defaultSectionOrder: CANONICAL_SECTION_ORDER,
   tokens: {
@@ -35,7 +35,7 @@ export const emphasizedHeader: TemplateDefinition = {
     columnGutter: 12,
   },
   defaults: {
-    appearance: appearanceFor('blue', 'boxed', 14),
+    appearance: { ...appearanceFor('blue', 'boxed', 14), graphics: 'badge' },
     pageSetup: pageSetupFor(64, 1, { marginTop: 64, marginBottom: 72 }),
   },
 }

@@ -1,55 +1,86 @@
 /**
  * @file Sidebar
- * @description The persistent left rail: new-conversation entry, the two view
- * entries that open the right-hand panels, the conversation list slot, and the
- * settings entry with the model-service status.
- *
- * The conversation list itself belongs to the assistant feature (PR-07); the
- * empty state here is what a window with no stored sessions shows.
+ * @description Groups local workspace entry points, editor toggles and recent
+ * conversations. The shell resolves compact layout and guards panel changes;
+ * collapsing the rail never changes the underlying workspace selection.
  */
 
 import { useState } from 'react'
+import { ConversationList } from '../features/conversation/ConversationList'
+import { useProviderStore } from '../features/conversation/stores/providerStore'
+import { WorkspaceNav } from '../features/workspace/WorkspaceNav'
 import { Button } from './components/Button'
-import { Icon } from './components/Icon'
+import { Icon, ResumeMark } from './components/Icon'
 import { IconButton } from './components/IconButton'
 import { ShortcutKeys, primaryModifierLabel } from './components/Kbd'
 import { Popover } from './components/Popover'
 import { Tooltip } from './components/Tooltip'
-import { ConversationList } from '../features/conversation/ConversationList'
-import { describeProviderStatus } from './providerStatus'
-import { useSettingsStore } from './stores/settingsStore'
+import { describeProviderStatus, isConfiguredProvider } from './providerStatus'
 import { useShellStore } from './stores/shellStore'
-import { useLayoutTier } from './useLayoutTier'
 
 export interface SidebarProps {
   readonly collapsed: boolean
+  readonly onToggleSidebar: () => void
+  readonly onTogglePanel: (panel: 'info' | 'resume') => void
+  readonly onConversation: (open: () => void) => void
+  readonly onNewConversation: () => void
+  readonly onSearch: () => void
 }
 
-export function Sidebar({ collapsed }: SidebarProps) {
+function ProviderSummary({ collapsed }: { readonly collapsed: boolean }) {
+  const [open, setOpen] = useState(false)
+  const active = useProviderStore((state) =>
+    state.providers.find((provider) => provider.config.id === state.activeProviderId),
+  )
+  const probe = useProviderStore((state) => active && state.tested[active.config.id])
+  const status = describeProviderStatus(isConfiguredProvider(active) ? active.config.name : null)
+  const label = probe ? (probe.ok ? '模型连接正常' : '模型连接失败') : status.label
+  const tone = probe ? (probe.ok ? 'success' : 'danger') : status.tone
+
+  return (
+    <div className="popover-anchor">
+      <button
+        type="button"
+        className="sidebar-item sidebar-provider"
+        aria-label={label}
+        title={collapsed ? label : undefined}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen((current) => !current)}
+      >
+        <Icon name="plug" />
+        {collapsed ? null : <span className="sidebar-item-label">{label}</span>}
+        <span className={`status-dot status-dot-${tone}`} aria-hidden="true" />
+      </button>
+      <Popover open={open} label="模型服务状态" align="start" onClose={() => setOpen(false)}>
+        <p className="popover-title">{label}</p>
+        <p className="popover-body">{probe ? active?.config.name : status.detail}</p>
+        <Button
+          size="small"
+          variant="secondary"
+          onClick={() => {
+            setOpen(false)
+            useShellStore.getState().openSettings('model')
+          }}
+        >
+          打开模型服务设置
+        </Button>
+      </Popover>
+    </div>
+  )
+}
+
+export function Sidebar({
+  collapsed,
+  onToggleSidebar,
+  onTogglePanel,
+  onConversation,
+  onNewConversation,
+  onSearch,
+}: SidebarProps) {
   const rightPanel = useShellStore((state) => state.rightPanel)
-  const setRightPanel = useShellStore((state) => state.setRightPanel)
-  const togglePanel = useShellStore((state) => state.togglePanel)
-  const tier = useLayoutTier()
-  const toggleSidebar = useShellStore((state) => state.toggleSidebar)
-  const startNewConversation = useShellStore((state) => state.startNewConversation)
   const openSettings = useShellStore((state) => state.openSettings)
   const settingsOpen = useShellStore((state) => state.settingsOpen)
-  const activeProviderId = useSettingsStore((state) => state.settings.activeProviderId)
-  const [statusOpen, setStatusOpen] = useState(false)
-
-  const status = describeProviderStatus(activeProviderId)
-  const infoVisible = rightPanel === 'info' || rightPanel === 'both'
-  const resumeVisible = rightPanel === 'resume' || rightPanel === 'both'
-  // Below the compact breakpoint the dock is a drawer that shows one panel at a
-  // time, so the entries select rather than compose a two-pane dock.
-  const selectPanel = (panel: 'info' | 'resume'): void => {
-    if (tier !== 'compact') {
-      togglePanel(panel)
-      return
-    }
-    setRightPanel(rightPanel === panel ? 'none' : panel)
-  }
-
   return (
     <aside
       className={collapsed ? 'sidebar sidebar-collapsed' : 'sidebar'}
@@ -58,107 +89,80 @@ export function Sidebar({ collapsed }: SidebarProps) {
       tabIndex={-1}
     >
       <div className="sidebar-brand">
-        <span className="brand-mark" aria-hidden="true">
-          R
-        </span>
+        {collapsed ? null : <ResumeMark />}
         {collapsed ? null : <span className="brand-name">ReResume</span>}
-        {collapsed ? null : (
-          <IconButton
-            icon="chevrons-left"
-            label="收起侧边栏"
-            size="small"
-            className="sidebar-collapse"
-            onClick={toggleSidebar}
-          />
-        )}
-      </div>
-
-      <div className="sidebar-primary">
-        <Button
-          variant="primary"
-          icon="plus"
-          block={!collapsed}
-          iconOnly={collapsed}
-          aria-label={collapsed ? '新建对话' : undefined}
-          onClick={() => {
-            startNewConversation()
-            const region = document.querySelector<HTMLElement>('[data-region="conversation"]')
-            region?.focus()
-          }}
+        <button
+          type="button"
+          className="brand-toggle"
+          aria-label={collapsed ? '展开侧边栏' : '收起侧边栏'}
+          title={collapsed ? '展开侧边栏' : '收起侧边栏'}
+          aria-expanded={!collapsed}
+          onClick={onToggleSidebar}
         >
-          {collapsed ? undefined : '新建对话'}
-        </Button>
+          {collapsed ? <ResumeMark /> : null}
+          <Icon name="panel-left" size={18} />
+        </button>
       </div>
-
+      <div className="sidebar-primary">
+        <button
+          type="button"
+          className="sidebar-item sidebar-create"
+          aria-label={collapsed ? '新建对话' : `新建对话 ${primaryModifierLabel()} N`}
+          aria-keyshortcuts="Control+N Meta+N"
+          title={collapsed ? '新建对话' : undefined}
+          onClick={onNewConversation}
+        >
+          <Icon name="plus" size={18} />
+          {collapsed ? null : (
+            <>
+              <span className="sidebar-item-label">新建对话</span>
+              <span className="sidebar-create-hint" aria-hidden="true">{primaryModifierLabel()} N</span>
+            </>
+          )}
+        </button>
+      </div>
       <nav className="sidebar-nav" aria-label="工作台视图">
-        <Tooltip label="简历信息" placement="top">
-          <button
-            type="button"
-            className={infoVisible ? 'sidebar-item sidebar-item-active' : 'sidebar-item'}
-            aria-label="简历信息"
-            aria-pressed={infoVisible}
-            aria-controls="panel-dock"
-            aria-expanded={infoVisible}
-            onClick={() => selectPanel('info')}
-          >
-            <Icon name="id-card" size={16} />
-            {collapsed ? null : <span className="sidebar-item-label">简历信息</span>}
-          </button>
-        </Tooltip>
-        <Tooltip label="简历创作" placement="top">
-          <button
-            type="button"
-            className={resumeVisible ? 'sidebar-item sidebar-item-active' : 'sidebar-item'}
-            aria-label="简历创作"
-            aria-pressed={resumeVisible}
-            aria-controls="panel-dock"
-            aria-expanded={resumeVisible}
-            onClick={() => selectPanel('resume')}
-          >
-            <Icon name="pen" size={16} />
-            {collapsed ? null : <span className="sidebar-item-label">简历创作</span>}
-          </button>
-        </Tooltip>
+        <p className="sidebar-section-label">{collapsed ? null : '工作空间'}</p>
+        <WorkspaceNav collapsed={collapsed} />
+        <p className="sidebar-section-label">{collapsed ? null : '简历'}</p>
+        {(['info', 'resume'] as const).map((panel) => {
+          const label = panel === 'info' ? '简历信息' : '简历创作'
+          const visible = rightPanel === panel || rightPanel === 'both'
+          return (
+            <Tooltip key={panel} label={label} placement="top">
+              <button
+                type="button"
+                className={visible ? 'sidebar-item sidebar-item-active' : 'sidebar-item'}
+                aria-label={label}
+                aria-pressed={visible}
+                aria-controls="panel-dock"
+                aria-expanded={visible}
+                onClick={() => onTogglePanel(panel)}
+              >
+                <Icon name={panel === 'info' ? 'id-card' : 'pen'} />
+                {collapsed ? null : <span className="sidebar-item-label">{label}</span>}
+              </button>
+            </Tooltip>
+          )
+        })}
       </nav>
-
       <div className="sidebar-conversations">
-        {collapsed ? null : <p className="sidebar-section-label">对话</p>}
-        <ConversationList collapsed={collapsed} />
+        {collapsed ? (
+          <Tooltip label="搜索对话" placement="top">
+            <button type="button" className="sidebar-item" aria-label="搜索对话" onClick={onSearch}>
+              <Icon name="message-square" />
+            </button>
+          </Tooltip>
+        ) : (
+          <div className="sidebar-history-head">
+            <span className="sidebar-section-label">对话记录</span>
+            <IconButton icon="search" size="small" label="搜索对话" onClick={onSearch} />
+          </div>
+        )}
+        <ConversationList collapsed={collapsed} onConversation={onConversation} onNewConversation={onNewConversation} />
       </div>
-
       <div className="sidebar-foot">
-        <div className="popover-anchor">
-          <button
-            type="button"
-            className="sidebar-item"
-            aria-label={status.label}
-            aria-haspopup="dialog"
-            aria-expanded={statusOpen}
-            onClick={() => setStatusOpen((open) => !open)}
-          >
-            <span className={`status-dot status-dot-${status.tone}`} aria-hidden="true" />
-            {collapsed ? null : <span className="sidebar-item-label">{status.label}</span>}
-          </button>
-          <Popover
-            open={statusOpen}
-            label="模型服务状态"
-            align="start"
-            onClose={() => setStatusOpen(false)}
-          >
-            <p className="popover-title">{status.label}</p>
-            <p className="popover-body">{status.detail}</p>
-            <Button
-              size="small"
-              variant="secondary"
-              onClick={() => {
-                setStatusOpen(false)
-                openSettings('model')
-              }}
-            >
-              打开模型服务设置
-            </Button>
-          </Popover>
-        </div>
+        <ProviderSummary collapsed={collapsed} />
         <Tooltip label="设置" placement="top">
           <button
             type="button"
@@ -167,15 +171,11 @@ export function Sidebar({ collapsed }: SidebarProps) {
             aria-current={settingsOpen ? 'page' : undefined}
             onClick={() => openSettings()}
           >
-            <Icon name="settings" size={16} />
+            <Icon name="settings" />
             {collapsed ? null : (
               <>
                 <span className="sidebar-item-label">设置</span>
-                {/* Decorative: the visible shortcut hint must not change the
-                    button's accessible name ("设置"). */}
-                <span aria-hidden="true">
-                  <ShortcutKeys keys={[primaryModifierLabel(), ',']} />
-                </span>
+                <span aria-hidden="true"><ShortcutKeys keys={[primaryModifierLabel(), ',']} /></span>
               </>
             )}
           </button>

@@ -92,7 +92,8 @@ export function FieldEditor({ descriptor, value, error, onChange }: FieldEditorP
           ]}
           hint={descriptor.hint}
           error={error}
-          onChange={(event) => onChange(event.target.value)}
+          required={descriptor.required}
+          onChange={onChange}
         />
       )
     case 'bool':

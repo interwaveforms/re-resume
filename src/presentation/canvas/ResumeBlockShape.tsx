@@ -11,9 +11,11 @@
  *   pointer, so a click anywhere on the block selects it.
  */
 
-import { Group, Line as KonvaLine, Rect, Text as KonvaText } from 'react-konva'
+import { Group, Image as KonvaImage, Line as KonvaLine, Rect, Text as KonvaText } from 'react-konva'
+import { usePhotoImage } from '../features/resume/usePhotoImage'
 
 import type { ResolvedDecoration } from '../../domain/resume/Decoration'
+import { printInk } from '../../domain/resume/PaperArt'
 import {
   ACCENT_BAR_OFFSET,
   ACCENT_BAR_WIDTH,
@@ -97,42 +99,36 @@ function DividerShape({ frame, zoom }: { readonly frame: BlockFrame; readonly zo
 function ImageFrame({
   frame,
   zoom,
-  missing,
+  image,
 }: {
   readonly frame: BlockFrame
   readonly zoom: number
-  readonly missing: boolean
+  readonly image: ProjectedBlock['image']
 }) {
+  const source = usePhotoImage(image?.attachmentId ?? null)
+  if (source) return <KonvaImage {...frame} image={source} listening={false} />
+  if (source === undefined) return null
   return (
     <>
-      <Rect
-        x={frame.x}
-        y={frame.y}
-        width={frame.width}
-        height={frame.height}
-        stroke={missing ? MISSING_COLOUR : '#cbd5e1'}
-        strokeWidth={1}
-        dash={missing ? [4, 3] : undefined}
-        cornerRadius={2}
-        fill={missing ? undefined : '#f3f4f6'}
-        listening={false}
-      />
+      <Rect {...frame} stroke={MISSING_COLOUR} strokeWidth={1} dash={[4, 3]} listening={false} />
       <KonvaText
-        x={frame.x}
-        y={frame.y + Math.max(0, frame.height / 2 - 6 * zoom)}
-        width={frame.width}
+        {...frame}
         align="center"
-        text={missing ? '图片缺失' : '图片'}
+        verticalAlign="middle"
+        text="图片缺失"
         fontSize={9 * zoom}
         fontFamily={fontFamilyOf('Noto Sans SC')}
-        fill={missing ? MISSING_COLOUR : '#64748b'}
+        fill={MISSING_COLOUR}
         listening={false}
       />
     </>
   )
 }
 
-function BlockTextLines({ block, pageTop, zoom }: BlockGeometry) {
+function BlockTextLines({ block, pageTop, zoom, decoration }: BlockGeometry & { readonly decoration: ResolvedDecoration | null }) {
+  const template = decoration?.paper?.template
+  const centered = block.blockId === 'header' && template?.tokens.headerLayout === 'centered'
+  const ink = template ? printInk(template, decoration?.accent ?? null, block.blockId, block.columnIndex, block.absolute, INK) : INK
   return (
     <>
       {block.lines.map((line, index) => {
@@ -140,13 +136,13 @@ function BlockTextLines({ block, pageTop, zoom }: BlockGeometry) {
         return (
           <KonvaText
             key={`${block.blockId}-line-${index.toString()}`}
-            x={(block.x + line.x) * zoom}
+            x={(block.x + (centered ? (block.width - line.width) / 2 : line.x)) * zoom}
             y={pageTop + (block.y + line.top) * zoom}
             text={line.text}
             fontSize={line.style.fontSize * zoom}
             fontFamily={fontFamilyOf(line.style.fontFamily)}
             fontStyle={line.style.fontWeight >= 700 ? 'bold' : 'normal'}
-            fill={INK}
+            fill={ink}
             wrap="none"
             listening={false}
             perfectDrawEnabled={false}
@@ -206,14 +202,12 @@ function SectionHeaderDecoration({
   if (block.role !== 'sectionHeader') return null
   const firstLine = block.lines[0]
   if (firstLine === undefined) return null
-  const color = decorationColor(decoration.accent)
+  const color = decoration.paper?.template.tokens.paperArt === 'harbor' && block.columnIndex === 1
+    ? '#ffffff' : decorationColor(decoration.accent)
   const frame = frameOf({ block, pageTop, zoom })
-  // The drawing rule starts the first line at the block's y plus the first
-  // paragraph's spaceBefore, and every decoration anchors on that line — the
-  // same anchors the PDF renderer uses (its top is y + spaceBefore, its height
-  // the first line's own height).
+  // Frame the entire heading, not just its first line in a narrow column.
   const lineTop = pageTop + (block.y + firstLine.top) * zoom
-  const lineHeight = firstLine.height * zoom
+  const lineHeight = (block.height - firstLine.top) * zoom
   switch (decoration.headingStyle) {
     case 'plain':
       return null
@@ -314,8 +308,8 @@ export function ResumeBlockShape({
     <Group>
       {agentHighlighted ? <AgentHighlight frame={frame} accent={accent} /> : null}
       {block.role === 'divider' ? <DividerShape frame={frame} zoom={zoom} /> : null}
-      {block.role === 'image' ? <ImageFrame frame={frame} zoom={zoom} missing={image === null} /> : null}
-      {block.role !== 'image' && !editorOpen ? <BlockTextLines {...geometry} /> : null}
+      {block.role === 'image' ? <ImageFrame frame={frame} zoom={zoom} image={image} /> : null}
+      {block.role !== 'image' && !editorOpen ? <BlockTextLines {...geometry} decoration={decoration} /> : null}
       {decoration !== null ? <SectionHeaderDecoration {...geometry} decoration={decoration} /> : null}
       <BlockHitArea
         frame={frame}

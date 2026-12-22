@@ -88,7 +88,7 @@ export function CreateResumeDialog({
             key={template.id}
             template={template}
             selected={template.id === templateId}
-            accent={accentHex('ink')}
+            accent={accentHex(template.defaults.appearance.accentColor)}
             disabled={committing}
             onSelect={(next) => setTemplateId(next.id)}
           />
@@ -293,7 +293,7 @@ export function ResumeLifecycle() {
       <Dialog
         open={deleteOpen}
         title="删除这份简历"
-        description={`删除「${resume.title}」及其修订历史与快照？信息库中的条目不会被删除。此操作无法撤销。`}
+        description={`删除「${resume.title}」及其修订历史与快照？已归档的版本、导出原件与信息库条目会保留。此操作无法撤销。`}
         confirmLabel="删除简历"
         destructive
         busy={busy}

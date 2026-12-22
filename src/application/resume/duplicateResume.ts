@@ -6,7 +6,7 @@
  * Responsibilities:
  * - Regenerate every section, override and canvas-block identifier so the copy
  *   shares no editable structure with its source
- * - Keep entry identifiers unchanged: entries are shared facts, not copies
+ * - Keep entry identifiers and captured values so copies can sync independently
  * - Start the copy with its own initial revision: no history, no snapshots
  *
  * Constraints:
@@ -19,6 +19,7 @@ import type { IdGenerator } from '../../domain/shared/IdGenerator'
 import type { Clock } from '../../domain/shared/Clock'
 import type { ResumeDocumentState } from '../../domain/resume/DocumentState'
 import type { Resume } from '../../domain/resume/Resume'
+import { newestSnapshot } from '../../domain/resume/ResumeSnapshot'
 import { normalizeResumeTitle } from '../../domain/resume/Resume'
 import { INITIAL_REVISION_LABEL } from '../../domain/resume/Revision'
 import type { Revision } from '../../domain/resume/Revision'
@@ -55,13 +56,23 @@ export async function duplicateResume(
   input: DuplicateResumeInput,
 ): Promise<DuplicateResumeOutput> {
   const source = await loadResume(deps.resumes, input.sourceResumeId)
+  const snapshot = source.status === 'frozen' ? newestSnapshot(source) : undefined
+  return draftFromDocument(deps, { ...source, document: snapshot?.frozenState ?? source.document }, input.title)
+}
+
+/** Restoring never moves a source cursor, reopens a final document or copies a conversation. */
+export async function draftFromDocument(
+  deps: DuplicateResumeDeps,
+  source: Pick<Resume, 'title' | 'targetJob' | 'document'>,
+  requestedTitle?: string,
+): Promise<DuplicateResumeOutput> {
   requireTemplate(source)
   const now = deps.clock.now()
   const resumeId = asResumeId(deps.ids.next())
   const revisionId = asRevisionId(deps.ids.next())
   const document = copyDocument(source.document, deps.ids)
   const title =
-    input.title === undefined ? copyTitle(source.title) : normalizeResumeTitle(input.title)
+    requestedTitle === undefined ? copyTitle(source.title) : normalizeResumeTitle(requestedTitle)
 
   const resume: Resume = {
     id: resumeId,
@@ -89,13 +100,13 @@ export async function duplicateResume(
 }
 
 /** The copy keeps the source template; a template this build no longer has is refused. */
-function requireTemplate(source: Resume): TemplateDefinition {
+function requireTemplate(source: Pick<Resume, 'document'>): TemplateDefinition {
   const template = getTemplate(source.document.templateId)
   if (template === null) {
     throw new DomainError(
       'templateNotFound',
       'The source resume uses a template this build does not carry.',
-      { entity: 'resume', id: source.id, blockers: [source.document.templateId] },
+      { entity: 'resume', id: source.document.templateId, blockers: [source.document.templateId] },
     )
   }
   return template
