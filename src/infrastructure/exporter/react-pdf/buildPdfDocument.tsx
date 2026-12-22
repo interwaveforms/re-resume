@@ -27,7 +27,9 @@
  */
 
 import type { ReactElement, ReactNode } from 'react'
-import { Document, Image, Link, Page, Text, View } from '@react-pdf/renderer'
+import { Document, Image, Link, Page, Path, Svg, Text, View } from '@react-pdf/renderer'
+import { BADGE_PATH, headingVector, paperFlourish } from '../../../domain/resume/PrintGraphics'
+import type { PrintVector } from '../../../domain/resume/PrintGraphics'
 import type { DocumentProps } from '@react-pdf/renderer'
 
 import type { AppearanceSettings } from '../../../domain/resume/AppearanceSettings'
@@ -94,6 +96,9 @@ export function buildPdfDocument(input: PdfExportInput): ReactElement<DocumentPr
               <View key={`paper-${index}`} fixed style={{ position: 'absolute', left: mark.x, top: mark.y,
                 width: mark.width, height: mark.height, backgroundColor: mark.fill }} />
             ))}
+            {paperFlourish(input.page, input.template, accent, input.appearance.graphics).map((vector, i) => (
+              <VectorView key={`motif-${i}`} vector={vector} />
+            ))}
             {blocks.map((block) => {
               const source = sourceById.get(block.blockId)
               if (source === undefined) return null
@@ -124,6 +129,19 @@ export function buildPdfDocument(input: PdfExportInput): ReactElement<DocumentPr
         )
       })}
     </Document>
+  )
+}
+
+/** A fixed wrapper isolates artwork from the PDF engine's pagination pass. */
+function VectorView({ vector }: { readonly vector: PrintVector }) {
+  const { x, y, scale, path, stroke, weight, badge, units } = vector
+  return (
+    <View fixed style={{ position: 'absolute', left: x, top: y, width: units * scale, height: 32 * scale }}>
+      <Svg width={units * scale} height={32 * scale} viewBox={`0 0 ${units} 32`}>
+        {badge && <Path d={BADGE_PATH} fill={badge} />}
+        <Path d={path} fill="none" stroke={stroke} strokeWidth={weight} strokeLinecap="round" strokeLinejoin="round" />
+      </Svg>
+    </View>
   )
 }
 
@@ -204,10 +222,10 @@ function renderLines(
   const contactFontSize = linkLineFontSize(source, laidOut)
   let offset = source.paragraphs[0]?.spaceBefore ?? 0
   return laidOut.lines.map((line, index) => {
-    const lineTop = page.marginTop + laidOut.y + offset
-    offset += line.style.fontSize * line.style.lineHeight
+    const lineTop = page.marginTop + laidOut.y + (line.top ?? offset)
+    offset = (line.top ?? offset) + line.style.fontSize * line.style.lineHeight
     const lineLeft = header
-      ? page.marginLeft + (contentWidth(page) - line.width) / 2
+      ? page.marginLeft + laidOut.x + (laidOut.width - line.width) / 2
       : page.marginLeft + laidOut.x + line.x
     const linkable = contactFontSize !== null && line.style.fontSize === contactFontSize
     return (
@@ -376,6 +394,13 @@ function PageDecorations(props: PageDecorationsProps): ReactNode {
     const source = props.sourceById.get(block.blockId)
     if (source === undefined) continue
     const headingAccent = template.tokens.paperArt === 'harbor' && block.columnIndex === 1 ? '#ffffff' : accent
+    const first = block.lines[0]
+    if (source.role === 'sectionHeader' && source.symbol && first && appearance.graphics && appearance.graphics !== 'clean') {
+      const vector = headingVector(source.symbol, appearance.graphics, page.marginLeft + block.x,
+        page.marginTop + block.y + (first.top ?? source.paragraphs[0]?.spaceBefore ?? 0),
+        first.style.fontSize, first.style.fontSize * first.style.lineHeight, decorationColor(headingAccent))
+      decorations.push(<VectorView key={`${block.blockId}-symbol`} vector={vector} />)
+    }
     const decoration = sectionHeaderDecoration(block, source, page, appearance, headingAccent)
     if (decoration !== null) decorations.push(decoration)
   }
@@ -433,8 +458,9 @@ function sectionHeaderDecoration(
   if (firstLine === undefined) return null
   const color = decorationColor(accent)
   const left = page.marginLeft + block.x
-  const top = page.marginTop + block.y + (source.paragraphs[0]?.spaceBefore ?? 0)
-  const lineHeight = firstLine.style.fontSize * firstLine.style.lineHeight
+  const offset = firstLine.top ?? source.paragraphs[0]?.spaceBefore ?? 0
+  const top = page.marginTop + block.y + offset
+  const lineHeight = block.height - offset
   switch (appearance.headingStyle) {
     case 'plain':
       return null

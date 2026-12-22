@@ -49,12 +49,22 @@ afterEach(() => {
 })
 
 describe('resume studio store', () => {
-  it('loads the mail list and the rendered document', async () => {
+  it('keeps an empty draft editable without printing empty section headings', async () => {
+    const root = newResumeStudioRoot()
+    await seedResume(root, { title: '空白简历', entries: [] })
+    await attachTo(root)
+    expect(studio().resume?.document.sections.length).toBeGreaterThan(0)
+    expect(studio().layout?.pages).toHaveLength(0)
+    expect(studio().materialized?.blocks).toHaveLength(0)
+    expect(studio().revisions).toHaveLength(1)
+  })
+
+  it('loads the resume list and the rendered document', async () => {
     const root = newResumeStudioRoot()
     const seeded = await seedResume(root, {
       title: '前端简历',
       templateId: listTemplates()[0]?.id,
-      entries: [],
+      entries: studioEntries(),
     })
     await attachTo(root)
 
@@ -63,7 +73,7 @@ describe('resume studio store', () => {
     expect(studio().resume?.title).toBe('前端简历')
     expect(studio().layout?.pages.length).toBeGreaterThan(0)
     expect(studio().materialized?.blocks.length).toBeGreaterThan(0)
-    expect(studio().revisions).toHaveLength(1)
+    expect(studio().revisions).toHaveLength(1 + studioEntries().filter((entry) => entry.moduleKind !== 'custom').length)
     expect(studio().currentPage).toBe(0)
   })
 

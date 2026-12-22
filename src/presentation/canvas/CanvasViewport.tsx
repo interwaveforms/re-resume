@@ -150,6 +150,12 @@ export function CanvasViewport() {
               canvasBlocks={data.canvasBlocks}
               blockSectionIds={data.blockSectionIds}
               onSelectBlock={(blockId) => {
+                const free = canvasBlockForLayoutBlock(data.resume, blockId)
+                if (free?.kind === 'image') {
+                  selectBlock(blockId)
+                  setActiveTab('image')
+                  return
+                }
                 if (!canEditBlock(blockId) && blockId.startsWith('free:')) return
                 selectBlock(blockId)
               }}

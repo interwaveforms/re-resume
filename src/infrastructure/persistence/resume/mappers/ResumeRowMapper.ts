@@ -46,6 +46,7 @@ import type { AppearanceSettings } from '../../../../domain/resume/AppearanceSet
 import {
   ACCENT_COLORS,
   FONT_PAIRS,
+  GRAPHIC_STYLES,
   HEADING_STYLES,
 } from '../../../../domain/resume/AppearanceSettings'
 import type { CanvasBlock, CanvasLayout } from '../../../../domain/resume/CanvasLayout'
@@ -453,6 +454,9 @@ function parseCanvas(value: unknown, path: string): CanvasLayout {
 function parseAppearance(value: unknown, path: string): AppearanceSettings {
   const appearance = requireObject(value, path)
   return {
+    ...(appearance.graphics === undefined ? {} : {
+      graphics: requireEnum(appearance.graphics, `${path}.graphics`, GRAPHIC_STYLES),
+    }),
     accentColor: requireEnum(appearance.accentColor, `${path}.accentColor`, ACCENT_COLORS),
     fontPairId: requireEnum(appearance.fontPairId, `${path}.fontPairId`, FONT_PAIRS),
     fontScale: requireNumber(appearance.fontScale, `${path}.fontScale`),
@@ -511,6 +515,7 @@ function serializeMaterialized(document: MaterializedDocument): Record<string, u
     blocks: document.blocks.map((block) => ({
       id: block.id,
       role: block.role,
+      ...(block.symbol && { symbol: block.symbol }),
       paragraphs: block.paragraphs.map((paragraph) => ({
         text: paragraph.text,
         style: { ...paragraph.style },
@@ -574,6 +579,9 @@ function parseMaterializedBlock(
   const block = requireObject(value, path)
   return {
     id: asLayoutBlockId(requireString(block.id, `${path}.id`)),
+    ...(block.symbol === undefined ? {} : {
+      symbol: requireEnum(block.symbol, `${path}.symbol`, INFO_MODULE_KINDS),
+    }),
     role: requireEnum(block.role, `${path}.role`, [
       'sectionHeader',
       'entry',

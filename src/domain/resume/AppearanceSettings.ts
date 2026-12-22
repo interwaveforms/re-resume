@@ -32,7 +32,12 @@ export type FontPairId = (typeof FONT_PAIRS)[number]
 export const HEADING_STYLES = ['plain', 'accentBar', 'underline', 'boxed'] as const
 export type HeadingStyle = (typeof HEADING_STYLES)[number]
 
+export const GRAPHIC_STYLES = ['clean', 'line', 'badge'] as const
+export type GraphicStyle = (typeof GRAPHIC_STYLES)[number]
+
 export interface AppearanceSettings {
+  /** Omitted on legacy documents, which retain their original text-only headings. */
+  readonly graphics?: GraphicStyle
   readonly accentColor: AccentColor
   readonly fontPairId: FontPairId
   /** Multiplier of every template font size: 0.85..1.25 in steps of 0.05. */
@@ -107,6 +112,7 @@ export function assertAppearance(appearance: AppearanceSettings): void {
     SECTION_SPACING_MAX,
   )
   assertMember('headingStyle', appearance.headingStyle, HEADING_STYLES)
+  if (appearance.graphics !== undefined) assertMember('graphics', appearance.graphics, GRAPHIC_STYLES)
 }
 
 /**

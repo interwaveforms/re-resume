@@ -35,7 +35,7 @@ export const emphasizedHeader: TemplateDefinition = {
     columnGutter: 12,
   },
   defaults: {
-    appearance: appearanceFor('blue', 'boxed', 14),
+    appearance: { ...appearanceFor('blue', 'boxed', 14), graphics: 'badge' },
     pageSetup: pageSetupFor(64, 1, { marginTop: 64, marginBottom: 72 }),
   },
 }

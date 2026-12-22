@@ -28,7 +28,7 @@ export const studioCollection: readonly TemplateDefinition[] = [
       sectionSpacing: 15,
     },
     defaults: {
-      appearance: appearanceFor('blue', 'plain', 15, 1.45),
+      appearance: { ...appearanceFor('blue', 'plain', 15, 1.45), graphics: 'badge' },
       pageSetup: pageSetupFor(38, 2, { marginTop: 46 }),
     },
   },
@@ -50,7 +50,7 @@ export const studioCollection: readonly TemplateDefinition[] = [
       sectionSpacing: 16,
     },
     defaults: {
-      appearance: appearanceFor('teal', 'accentBar', 16, 1.5),
+      appearance: { ...appearanceFor('teal', 'plain', 16, 1.5), graphics: 'line' },
       pageSetup: pageSetupFor(42, 2),
     },
   },
@@ -92,7 +92,7 @@ export const studioCollection: readonly TemplateDefinition[] = [
       sectionSpacing: 18,
     },
     defaults: {
-      appearance: appearanceFor('rose', 'plain', 18, 1.45),
+      appearance: { ...appearanceFor('rose', 'plain', 18, 1.45), graphics: 'badge' },
       pageSetup: pageSetupFor(48, 1, { marginTop: 36 }),
     },
   },
@@ -114,7 +114,7 @@ export const studioCollection: readonly TemplateDefinition[] = [
       paragraphSpacing: 2,
     },
     defaults: {
-      appearance: appearanceFor('green', 'plain', 16, 1.5),
+      appearance: { ...appearanceFor('green', 'plain', 16, 1.5), graphics: 'line' },
       pageSetup: pageSetupFor(46, 1, { marginLeft: 66 }),
     },
   },
@@ -134,7 +134,7 @@ export const studioCollection: readonly TemplateDefinition[] = [
       paragraphSpacing: 3,
     },
     defaults: {
-      appearance: appearanceFor('amber', 'underline', 18, 1.55),
+      appearance: { ...appearanceFor('amber', 'underline', 18, 1.55), graphics: 'line' },
       pageSetup: pageSetupFor(62, 1),
     },
   },

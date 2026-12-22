@@ -51,6 +51,7 @@ export interface ResolvedDecoration {
    * ignores the accent and everything falls back to ink.
    */
   readonly accent: string | null
+  readonly graphics?: AppearanceSettings['graphics']
   readonly headingStyle: HeadingStyle
   readonly paper?: { readonly page: PageSetup; readonly template: TemplateDefinition }
 }
@@ -67,7 +68,7 @@ export function resolveDecoration(
 ): ResolvedDecoration {
   const accent =
     template.id === 'minimal' ? null : (ACCENT_HEX[appearance.accentColor] ?? DECORATION_INK)
-  return { accent, headingStyle: appearance.headingStyle, ...(page && { paper: { page, template } }) }
+  return { accent, headingStyle: appearance.headingStyle, ...(appearance.graphics && { graphics: appearance.graphics }), ...(page && { paper: { page, template } }) }
 }
 
 /** The colour decorations use: the accent when the template allows one, ink otherwise. */

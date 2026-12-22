@@ -3,7 +3,7 @@
  * @description Turns one `LayoutOutput` into the flat, page-anchored geometry
  * the canvas draws. The layout engine works in content-box coordinates with
  * columns and pages; the canvas needs page coordinates and per-line boxes, and
- * nothing else. Keeping the conversion in one pure module is what makes the six
+ * nothing else. Keeping the conversion in one pure module is what makes the
  * template layouts testable without a canvas.
  *
  * Responsibilities:
@@ -19,6 +19,7 @@
  */
 
 import type { LayoutRole } from '../../domain/resume/Layout'
+import type { PrintSymbol } from '../../domain/resume/PrintGraphics'
 import type {
   LayoutOutput,
   LaidOutBlock,
@@ -44,6 +45,7 @@ export interface ProjectedLine {
 export interface ProjectedBlock {
   readonly blockId: LayoutBlockId
   readonly role: LayoutRole
+  readonly symbol?: PrintSymbol
   /** True for a canvas free block; false for a flow block. */
   readonly absolute: boolean
   readonly pageIndex: number
@@ -72,6 +74,7 @@ export interface ProjectedLayout {
 
 interface BlockTraits {
   readonly role: LayoutRole
+  readonly symbol?: PrintSymbol
   readonly absolute: boolean
   /**
    * The first paragraph's spaceBefore: the drawing rule puts the first line
@@ -85,6 +88,7 @@ function traitsOf(materialized: MaterializedDocument): ReadonlyMap<LayoutBlockId
   for (const block of materialized.blocks) {
     traits.set(block.id, {
       role: block.role,
+      symbol: block.symbol,
       absolute: block.placement.mode === 'absolute',
       firstParagraphSpaceBefore: block.paragraphs[0]?.spaceBefore ?? 0,
     })
@@ -101,6 +105,7 @@ function projectLines(block: LaidOutBlock, firstParagraphSpaceBefore: number): r
   let top = firstParagraphSpaceBefore
   const lines: ProjectedLine[] = []
   for (const line of block.lines) {
+    top = line.top ?? top
     const height = line.style.fontSize * line.style.lineHeight
     lines.push({
       text: line.text,
@@ -124,6 +129,7 @@ function projectBlock(
   return {
     blockId: laidOut.blockId,
     role: trait?.role ?? 'freeText',
+    symbol: trait?.symbol,
     absolute: trait?.absolute ?? false,
     pageIndex: laidOut.pageIndex,
     columnIndex: laidOut.columnIndex,

@@ -89,6 +89,19 @@ export function AppearancePanel() {
 
   return (
     <div className="studio-stack">
+      <fieldset className="studio-fieldset" disabled={disabled}>
+        <legend className="studio-legend">章节图形</legend>
+        <SegmentedControl
+          label="章节图形"
+          options={[
+            { id: 'clean', label: '纯净' },
+            { id: 'line', label: '线描' },
+            { id: 'badge', label: '徽章' },
+          ] as const}
+          value={draft.graphics ?? 'clean'}
+          onChange={(graphics) => commitNow({ graphics })}
+        />
+      </fieldset>
       <TemplateGallery pending={Object.keys(override).length > 0} />
       {workspace ? (
         <>
@@ -106,7 +119,7 @@ export function AppearancePanel() {
 
       <div className="studio-section-head">
         <h3 className="studio-subtitle">外观</h3>
-        <p className="studio-hint">这里的强调色只影响简历本身，界面强调色在设置里。</p>
+        <p className="studio-hint">仅更改这份简历。界面配色可在设置中调整。</p>
       </div>
 
       <fieldset className="studio-fieldset" disabled={disabled}>

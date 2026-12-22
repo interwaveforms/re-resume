@@ -1,6 +1,6 @@
 /**
  * The resume studio panel: identity and revision bars, the canvas viewport and
- * the three editing tabs. Colour comes from the theme tokens; this file decides
+ * the four editing tabs. Colour comes from the theme tokens; this file decides
  * the dense panel rhythm, the selected states and the scrolling regions.
  *
  * The dock is user resizable, so the panel is a column of fixed-height chrome
@@ -349,8 +349,37 @@
   color: var(--text-primary);
 }
 
-/* The action group gained a conversation entry; a dock pane narrower than
-   the two groups lets them wrap instead of clipping the last button. */
+.studio-revision-bar > .studio-revision-group:first-child {
+  flex: 1 1 110px;
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+}
+
+.resume-panel[data-layout='compact'] .studio-revision-bar {
+  padding: 4px 8px;
+}
+
+.resume-panel[data-layout='compact'] .studio-revision-group .button-small {
+  padding: 0 6px;
+}
+
+.resume-panel:not([data-layout='spread']) .studio-file-actions {
+  flex: 1 1 100%;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.resume-panel:not([data-layout='spread']) .studio-file-actions > .button:first-child {
+  margin-right: auto;
+}
+
+.resume-panel[data-layout='compact'] .studio-revision-bar > .studio-revision-group:first-child {
+  flex-basis: 66px;
+}
+
+.studio-file-actions > .button-primary {
+  min-width: 72px;
+}
 
 .studio-revision-label {
   overflow: hidden;
@@ -367,7 +396,15 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: var(--space-2) var(--panel-gutter) 0;
+  padding: 6px var(--panel-gutter);
+  max-height: 28%;
+  overflow: auto;
+}
+
+.studio-notices .notice {
+  flex-shrink: 0;
+  padding: 6px 10px;
+  align-items: center;
 }
 
 .studio-notices:empty {
@@ -420,16 +457,26 @@
   justify-content: space-between;
 }
 
-.studio-reference-more {
-  color: var(--text-tertiary);
-  font-size: var(--text-size-xs);
+/* Canvas region ---------------------------------------------------------- */
+
+.studio-workbench {
+  display: grid;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(108px, 1.17fr) minmax(148px, 1fr);
+  overflow: auto;
 }
 
-/* Canvas region ---------------------------------------------------------- */
+.resume-panel[data-layout='spread'] .studio-workbench {
+  grid-template-columns: minmax(0, 1.42fr) minmax(366px, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
 
 .studio-canvas {
   display: flex;
-  flex: 1.45 1 0;
+  min-width: 0;
   min-height: 0;
   overflow: hidden;
   border-bottom: 1px solid var(--border-subtle);
@@ -451,8 +498,9 @@
 
 .canvas-toolbar {
   display: flex;
+  flex-wrap: wrap;
   flex-shrink: 0;
-  gap: var(--space-2);
+  gap: 2px 5px;
   align-items: center;
   justify-content: space-between;
   padding: 3px 8px;
@@ -469,8 +517,8 @@
 .canvas-tool {
   display: grid;
   place-items: center;
-  min-width: 22px;
-  height: 22px;
+  min-width: 28px;
+  height: 28px;
   padding: 0 5px;
   border-radius: var(--radius-sm);
   color: var(--text-secondary);
@@ -573,7 +621,7 @@
 
 .resume-canvas-content {
   margin: 0 auto;
-  box-sizing: content-box;
+  box-sizing: border-box;
 }
 
 .resume-canvas-stage {
@@ -714,10 +762,43 @@
 
 .studio-editors {
   display: flex;
-  flex: 1 1 0;
   flex-direction: column;
   min-height: 0;
+  min-width: 0;
   background: var(--surface-panel);
+}
+
+.resume-panel[data-layout='spread'] .studio-editors {
+  border-left: 1px solid var(--border-subtle);
+}
+
+.studio-editor-tabs .tabs-list {
+  min-width: 0;
+  overflow: auto;
+}
+
+.studio-editor-tabs .tab {
+  flex: none;
+  min-height: 36px;
+  padding-inline: 8px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='reduced']) .studio-editor-scroll {
+    animation: reveal-inspector var(--duration-fast) var(--ease-standard);
+  }
+}
+
+@keyframes reveal-inspector {
+  from {
+    opacity: 0.55;
+    transform: translateY(3px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .studio-editor-tabs {
@@ -734,7 +815,8 @@
   display: flex;
   gap: 5px;
   align-items: center;
-  min-width: 0;
+  min-width: 32px;
+  min-height: 30px;
   padding: 5px 8px;
   color: var(--accent-text);
   background: var(--accent-soft);
@@ -933,16 +1015,16 @@
 .template-schematic {
   display: grid;
   place-items: center;
-  height: 123px;
+  height: 164px;
   width: 100%;
-  padding: 8px 0;
+  padding: 9px 0;
   overflow: hidden;
   border-radius: var(--radius-sm);
   background: var(--surface-sunken);
 }
 
 .template-paper {
-  width: 75px;
+  width: 102px;
   max-width: 100%;
   background: #fff;
   box-shadow: 0 2px 7px rgb(0 0 0 / 13%);

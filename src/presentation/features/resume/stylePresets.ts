@@ -6,7 +6,7 @@
  */
 
 import { z } from 'zod'
-import { ACCENT_COLORS, FONT_PAIRS, HEADING_STYLES, assertAppearance } from '../../../domain/resume/AppearanceSettings'
+import { ACCENT_COLORS, FONT_PAIRS, GRAPHIC_STYLES, HEADING_STYLES, assertAppearance } from '../../../domain/resume/AppearanceSettings'
 import type { ResumeDocumentState } from '../../../domain/resume/DocumentState'
 import { PAPER_SIZES, validatePageSetup } from '../../../domain/resume/PageSetup'
 import { getTemplate } from '../../../domain/resume/Template'
@@ -25,6 +25,7 @@ const styleSchema = z.strictObject({
     lineHeight: z.number(),
     sectionSpacing: z.number(),
     headingStyle: z.enum(HEADING_STYLES),
+    graphics: z.enum(GRAPHIC_STYLES).optional(),
   }),
   pageSetup: z.strictObject({
     paper: z.enum(PAPER_SIZES),

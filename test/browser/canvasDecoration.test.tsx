@@ -52,7 +52,7 @@ afterEach(() => {
 describe('the canvas paints the decoration the PDF exports with', () => {
   it('resolves one accent for both renderers and draws the bar on the canvas', async () => {
     const studio = newResumeStudioRoot()
-    await seedResume(studio, { title: '装饰简历', entries: [] })
+    await seedResume(studio, { title: '装饰简历' })
     renderPanel(studio.root)
     await waitFor(() => expect(useResumeStore.getState().loadStatus).toBe('ready'), { timeout: 5000 })
 
@@ -76,6 +76,14 @@ describe('the canvas paints the decoration the PDF exports with', () => {
     await waitFor(() => {
       const painted = stageNodes().some((node) => node.fill() === '#2563eb')
       expect(painted).toBe(true)
+    })
+    await act(async () => {
+      await useResumeStore.getState().setAppearance({ graphics: 'badge' })
+    })
+    await waitFor(() => {
+      const paths = stageNodes().filter((node) => node.getClassName() === 'Path')
+      expect(paths.some((node) => node.fill() === '#2563eb')).toBe(true)
+      expect(paths.some((node) => node.stroke() === '#ffffff')).toBe(true)
     })
   })
 })

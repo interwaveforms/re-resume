@@ -19,10 +19,8 @@
  *   so this module measures text and nothing else.
  * - Coordinates are relative to the page's content box; the renderer adds the
  *   margins. Absolute blocks are translated from page coordinates on the way in.
- * - The drawing rule for lines is declared in `domain/resume/PageLayout.ts`: the
- *   first line starts after the first paragraph's spaceBefore and lines are
- *   contiguous. Pagination uses the fuller height that includes every
- *   paragraph's spaceBefore.
+ * - Horizontal insets and vertical paragraph gaps are included in the measured
+ *   line offsets, so renderers never need to reconstruct paragraph boundaries.
  */
 
 import { contentHeight, contentWidth, pageHeight, pageWidth } from '../../domain/resume/PageSetup'
@@ -39,6 +37,7 @@ import type { PageSetup } from '../../domain/resume/PageSetup'
 import type { TextStyle } from '../../domain/resume/TextStyle'
 import type { LayoutBlockId } from '../../domain/shared/branded-id'
 import type { TextMeasurer } from '../../domain/resume/ports/TextMeasurer'
+import { symbolAdvance } from '../../domain/resume/PrintGraphics'
 import { findBreakOpportunities } from './layout-metrics'
 
 /** A divider with no text is a rule, the smallest extent a block can have. */
@@ -358,8 +357,13 @@ function measureBlock(block: LayoutBlock, width: number, measurer: TextMeasurer)
   let height = 0
   let firstParagraphHeight = 0
   block.paragraphs.forEach((paragraph, paragraphIndex) => {
-    const wrapped = measureParagraph(paragraph, width, measurer)
-    lines.push(...wrapped.lines)
+    const inset = block.symbol && block.role === 'sectionHeader' ? symbolAdvance(paragraph.style.fontSize) : 0
+    const wrapped = measureParagraph(paragraph, Math.max(1, width - inset), measurer)
+    const start = height + paragraph.spaceBefore
+    const step = paragraph.style.fontSize * paragraph.style.lineHeight
+    wrapped.lines.forEach((line, index) => {
+      lines.push({ ...line, x: inset, top: start + index * step })
+    })
     height += wrapped.height + paragraph.spaceBefore
     if (paragraphIndex === 0) firstParagraphHeight = wrapped.height + paragraph.spaceBefore
   })

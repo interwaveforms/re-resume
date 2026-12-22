@@ -2,7 +2,7 @@
  * @file ResumePanel.test
  * @description The studio panel in jsdom with the Konva surface replaced by
  * inert elements: lifecycle chrome, the chapter list and entry picker, the
- * three editing tabs, the template gallery and the freeze transition. The
+ * editing tabs, the template gallery and the freeze transition. The
  * canvas drawing itself is covered by the browser test.
  */
 
@@ -31,6 +31,8 @@ vi.mock('react-konva', async () => {
     Group: container,
     Rect: nothing,
     Line: nothing,
+    Image: nothing,
+    Path: (props: { readonly data: string }) => React.createElement('span', { 'data-print-path': props.data }),
     Text: (props: { readonly text?: string }) => React.createElement('span', null, props.text),
   }
 })
@@ -71,6 +73,7 @@ describe('ResumePanel', () => {
     expect(initialRevision).toMatch(/修订 \d+ · /)
     expect(screen.getByRole('tab', { name: '组合' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '外观' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '图片' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '页面' })).toBeInTheDocument()
     expect(screen.getByText('个人信息')).toBeInTheDocument()
 
@@ -106,6 +109,9 @@ describe('ResumePanel', () => {
       expect(document.querySelector('.studio-revision-label')?.textContent).toMatch(/切换模板/)
     )
 
+    expect(document.querySelectorAll('[data-print-path]').length).toBeGreaterThan(0)
+    await user.click(screen.getByRole('radio', { name: '纯净' }))
+    await waitFor(() => expect(document.querySelectorAll('[data-print-path]')).toHaveLength(0))
     await user.click(screen.getByRole('tab', { name: '页面' }))
     const letter = await screen.findByRole('radio', { name: 'Letter' })
     await user.click(letter)

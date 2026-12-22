@@ -284,6 +284,43 @@ describe('sections and entries', () => {
   })
 })
 
+describe('print geometry', () => {
+  it('keeps the chosen column, spacing and icon even when a heading wraps', () => {
+    const initial = aTwoColumnDocument()
+    const resume = toResume({
+      ...initial,
+      appearance: { ...initial.appearance, sectionSpacing: 31, graphics: 'badge' },
+      sections: initial.sections.map((section) => section.moduleKind === 'project'
+        ? { ...section, column: 1 as const, displayName: '项目经历'.repeat(5) }
+        : section),
+    })
+    const input = { resume, entries: entriesMap(), customModules: modulesMap(), template: twoColumn, measurer }
+    const { blocks } = materializeDocument(input)
+    const heading = blockById(blocks, 'section:main-project')
+    expect(heading.paragraphs[0]?.spaceBefore).toBe(31)
+    expect(heading.placement).toMatchObject({ column: 1 })
+    expect(blockById(blocks, 'entry:preview-project-1').placement).toEqual(heading.placement)
+    const output = layoutMaterializedDocument(input, blocks)
+    const lines = output.blocks.find((block) => block.blockId === heading.id)?.lines ?? []
+    expect(lines.length).toBeGreaterThan(1)
+    expect(lines.every((line) => line.x > 0)).toBe(true)
+    expect(lines[0]?.top).toBe(31)
+  })
+
+  it('uses paragraph spacing between measured lines and omits unselected chapters', () => {
+    const resume = toResume(aDocument({ sections: richSections().map((section) =>
+      section.moduleKind === 'skill' ? { ...section, entryIds: [] } : section) }))
+    const input = { resume, entries: entriesMap(), customModules: modulesMap(), template: classic, measurer }
+    const { blocks } = materializeDocument(input)
+    const empty = resume.document.sections.find((section) => section.moduleKind === 'skill')
+    expect(empty).toBeDefined()
+    expect(blocks.some((block) => block.id === `section:${empty?.id}`)).toBe(false)
+    const [first, second] = layoutMaterializedDocument(input, blocks).blocks[0]?.lines ?? []
+    if (!first || !second) throw new Error('Expected a name and a contact line')
+    expect(second.top).toBeCloseTo(first.style.fontSize * first.style.lineHeight + classic.tokens.paragraphSpacing)
+  })
+})
+
 describe('two-column placement', () => {
   it('marks sidebar chapters column 1, body chapters column 2 and orders the sidebar first', () => {
     const result = materialize(
