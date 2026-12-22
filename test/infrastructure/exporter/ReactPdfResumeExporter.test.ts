@@ -322,6 +322,21 @@ const GOLDEN_TEMPLATES: readonly GoldenTemplate[] = [
   },
 ]
 
+describe('studio collection', () => {
+  it.each(['harbor', 'willow', 'ledger', 'masthead', 'timeline', 'folio'])(
+    'prints searchable text and no extra decorative pages with %s', async (id) => {
+      const input = inputFor(aDocument({ templateId: asTemplateId(id) }))
+      const bytes = await exporter.render(input)
+      expect(await pageCount(bytes)).toBe(input.laidOut.pages.length)
+      const text = (await mergedText(bytes)).replace(/\s/gu, '')
+      expect(text).toContain('林清越')
+      expect(text).toContain('项目经历')
+      expect(text).toContain('教育经历')
+      expect(input.laidOut.overflows).toEqual([])
+    },
+  )
+})
+
 describe('golden templates', () => {
   it('pins the page count and anchor positions of two templates', async () => {
     const rendered: GoldenTemplate[] = []

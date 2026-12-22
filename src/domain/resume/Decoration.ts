@@ -14,6 +14,7 @@
 
 import type { AppearanceSettings, AccentColor, HeadingStyle } from './AppearanceSettings'
 import type { TemplateDefinition } from './Template'
+import type { PageSetup } from './PageSetup'
 
 /** The accent colour each appearance token maps to. */
 export const ACCENT_HEX: Readonly<Record<AccentColor, string>> = {
@@ -51,6 +52,7 @@ export interface ResolvedDecoration {
    */
   readonly accent: string | null
   readonly headingStyle: HeadingStyle
+  readonly paper?: { readonly page: PageSetup; readonly template: TemplateDefinition }
 }
 
 /**
@@ -61,10 +63,11 @@ export interface ResolvedDecoration {
 export function resolveDecoration(
   appearance: AppearanceSettings,
   template: TemplateDefinition,
+  page?: PageSetup,
 ): ResolvedDecoration {
   const accent =
     template.id === 'minimal' ? null : (ACCENT_HEX[appearance.accentColor] ?? DECORATION_INK)
-  return { accent, headingStyle: appearance.headingStyle }
+  return { accent, headingStyle: appearance.headingStyle, ...(page && { paper: { page, template } }) }
 }
 
 /** The colour decorations use: the accent when the template allows one, ink otherwise. */

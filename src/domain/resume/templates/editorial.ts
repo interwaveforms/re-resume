@@ -14,7 +14,7 @@ import { appearanceFor, pageSetupFor, styleToken } from './tokens'
 export const editorial: TemplateDefinition = {
   id: asTemplateId('editorial'),
   name: '编辑排版风',
-  description: '大留白与 20pt 章节间距，标题右对齐时间，适合内容较少的精致简历。',
+  description: '宽页边距、舒展行距，续页右上角保留姓名。',
   supports: { columns: [1] },
   defaultSectionOrder: CANONICAL_SECTION_ORDER,
   tokens: {

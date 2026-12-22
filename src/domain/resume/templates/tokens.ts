@@ -1,7 +1,7 @@
 /**
  * @file tokens
  * @description Helpers the bundled templates share: text token construction,
- * appearance defaults and page defaults. They keep the six template files
+ * appearance defaults and page defaults. They keep the template definitions
  * declarative; no template invents a value the others cannot read.
  *
  * Constraints:

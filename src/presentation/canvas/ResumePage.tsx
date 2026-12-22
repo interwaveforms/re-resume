@@ -5,7 +5,8 @@
  * components, so this file only wires one page's state together.
  */
 
-import { Group } from 'react-konva'
+import { Group, Rect } from 'react-konva'
+import { paperMarks } from '../../domain/resume/PaperArt'
 
 import type { OverflowReason } from '../../domain/resume/PageLayout'
 import type { LayoutBlockId, ResumeSectionId } from '../../domain/shared/branded-id'
@@ -115,10 +116,25 @@ export function ResumePage({
   onOpenEditor,
   onBackground,
 }: ResumePageProps) {
+  const marks = decoration?.paper ? paperMarks(
+    decoration.paper.page, decoration.paper.template, decoration.accent,
+    page.blocks.map((block) => {
+      const first = block.lines[0]
+      return {
+        id: block.blockId, x: block.x, top: block.y, width: block.width, height: block.height,
+        headingY: block.role === 'sectionHeader' && first ? block.y + first.top + first.height / 2 : undefined,
+        freeText: block.absolute && block.role === 'freeText',
+      }
+    }),
+  ) : []
   return (
     <Group>
       <PaperShadow box={box} />
       <PaperSurface box={box} onBackground={onBackground} />
+      {marks.map((mark, index) => (
+        <Rect key={`paper-${index}`} x={box.left + mark.x * zoom} y={box.top + mark.y * zoom}
+          width={mark.width * zoom} height={mark.height * zoom} fill={mark.fill} listening={false} />
+      ))}
       <PageBlocks
         page={page}
         box={box}

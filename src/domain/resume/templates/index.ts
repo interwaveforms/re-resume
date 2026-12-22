@@ -6,6 +6,7 @@
 
 import type { TemplateDefinition } from '../Template'
 import { classicSingle } from './classicSingle'
+import { studioCollection } from './collection'
 import { editorial } from './editorial'
 import { emphasizedHeader } from './emphasizedHeader'
 import { minimal } from './minimal'
@@ -19,4 +20,5 @@ export const TEMPLATE_DEFINITIONS: readonly TemplateDefinition[] = [
   editorial,
   technical,
   minimal,
+  ...studioCollection,
 ]

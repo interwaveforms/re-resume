@@ -14,6 +14,7 @@
 import { Group, Line as KonvaLine, Rect, Text as KonvaText } from 'react-konva'
 
 import type { ResolvedDecoration } from '../../domain/resume/Decoration'
+import { printInk } from '../../domain/resume/PaperArt'
 import {
   ACCENT_BAR_OFFSET,
   ACCENT_BAR_WIDTH,
@@ -132,7 +133,10 @@ function ImageFrame({
   )
 }
 
-function BlockTextLines({ block, pageTop, zoom }: BlockGeometry) {
+function BlockTextLines({ block, pageTop, zoom, decoration }: BlockGeometry & { readonly decoration: ResolvedDecoration | null }) {
+  const template = decoration?.paper?.template
+  const centered = block.blockId === 'header' && template?.tokens.headerLayout === 'centered'
+  const ink = template ? printInk(template, decoration?.accent ?? null, block.blockId, block.columnIndex, block.absolute, INK) : INK
   return (
     <>
       {block.lines.map((line, index) => {
@@ -140,13 +144,13 @@ function BlockTextLines({ block, pageTop, zoom }: BlockGeometry) {
         return (
           <KonvaText
             key={`${block.blockId}-line-${index.toString()}`}
-            x={(block.x + line.x) * zoom}
+            x={(block.x + (centered ? (block.width - line.width) / 2 : line.x)) * zoom}
             y={pageTop + (block.y + line.top) * zoom}
             text={line.text}
             fontSize={line.style.fontSize * zoom}
             fontFamily={fontFamilyOf(line.style.fontFamily)}
             fontStyle={line.style.fontWeight >= 700 ? 'bold' : 'normal'}
-            fill={INK}
+            fill={ink}
             wrap="none"
             listening={false}
             perfectDrawEnabled={false}
@@ -206,7 +210,8 @@ function SectionHeaderDecoration({
   if (block.role !== 'sectionHeader') return null
   const firstLine = block.lines[0]
   if (firstLine === undefined) return null
-  const color = decorationColor(decoration.accent)
+  const color = decoration.paper?.template.tokens.paperArt === 'harbor' && block.columnIndex === 1
+    ? '#ffffff' : decorationColor(decoration.accent)
   const frame = frameOf({ block, pageTop, zoom })
   // The drawing rule starts the first line at the block's y plus the first
   // paragraph's spaceBefore, and every decoration anchors on that line — the
@@ -315,7 +320,7 @@ export function ResumeBlockShape({
       {agentHighlighted ? <AgentHighlight frame={frame} accent={accent} /> : null}
       {block.role === 'divider' ? <DividerShape frame={frame} zoom={zoom} /> : null}
       {block.role === 'image' ? <ImageFrame frame={frame} zoom={zoom} missing={image === null} /> : null}
-      {block.role !== 'image' && !editorOpen ? <BlockTextLines {...geometry} /> : null}
+      {block.role !== 'image' && !editorOpen ? <BlockTextLines {...geometry} decoration={decoration} /> : null}
       {decoration !== null ? <SectionHeaderDecoration {...geometry} decoration={decoration} /> : null}
       <BlockHitArea
         frame={frame}
