@@ -38,13 +38,14 @@ import {
   modelCallErrorForStatus,
   modelCallErrorForThrown,
   readRetryAfterSeconds,
+  streamFailure,
 } from './errors'
-import { parseJsonFrame, readErrorBody, requireRecord } from './frames'
+import { isReplayableResult, parseJsonFrame, responseDiagnostic, requireRecord } from './frames'
 import { MAX_REQUEST_BODY_CHARACTER_LENGTH, baseUrlEndpoint } from './httpTypes'
 
 const COMPLETIONS_PATH = '/chat/completions'
 const STREAM_SENTINEL = '[DONE]'
-const ENDPOINT_LABEL = 'OpenAI-compatible endpoint'
+const ENDPOINT_LABEL = 'OpenAI 兼容接口'
 
 export interface OpenAiCompatibleProviderConfig {
   /** Provider identity used by the run records. */
@@ -61,6 +62,7 @@ export interface OpenAiCompatibleProviderConfig {
 }
 
 interface PendingToolCall {
+  callId?: string
   name: string
   argsJson: string
 }
@@ -109,7 +111,7 @@ async function* streamChatCompletion(
       headers: {
         'content-type': 'application/json',
         accept: 'text/event-stream',
-        authorization: `Bearer ${config.apiKey}`,
+        ...(config.apiKey ? { authorization: `Bearer ${config.apiKey}` } : {}),
       },
       body,
       connectTimeoutMs: config.connectTimeoutMs,
@@ -123,7 +125,7 @@ async function* streamChatCompletion(
     throw modelCallErrorForStatus(
       ENDPOINT_LABEL,
       response.status,
-      await readErrorBody(response),
+      await responseDiagnostic(response),
       readRetryAfterSeconds(response.headers),
     )
   }
@@ -159,7 +161,23 @@ function buildRequestBody(
     messages.push({ role: 'system', content: request.system })
   }
   for (const message of request.messages) {
-    messages.push({ role: message.role, content: renderContent(config, message.parts) })
+    const parts = message.parts
+    if (message.role === 'user' && parts.length && parts.every(isReplayableResult)) {
+      const previous = messages[messages.length - 1]
+      const assistant: Record<string, unknown> = previous?.role === 'assistant' ? previous : { role: 'assistant', content: null }
+      if (previous !== assistant) messages.push(assistant)
+      const calls = parts.map((part, index) => ({
+        id: part.callId ?? `call_${messages.length}_${index}`,
+        type: 'function',
+        function: { name: part.toolName, arguments: part.argsJson || '{}' },
+      }))
+      assistant.tool_calls = calls
+      parts.forEach((part, index) => messages.push({
+        role: 'tool', tool_call_id: calls[index]?.id, content: part.content,
+      }))
+      continue
+    }
+    messages.push({ role: message.role, content: renderContent(config, parts) })
   }
   const body: Record<string, unknown> = {
     model: config.modelId,
@@ -167,8 +185,18 @@ function buildRequestBody(
     stream: true,
   }
   const maxOutputTokens = request.maxOutputTokens ?? config.maxOutputTokens
-  if (maxOutputTokens !== undefined) body.max_tokens = maxOutputTokens
-  if (request.temperature !== undefined) body.temperature = request.temperature
+  const openAI = config.baseUrl === 'https://api.openai.com/v1' || config.baseUrl === 'https://api.openai.com/v1/'
+  if (maxOutputTokens !== undefined) {
+    body[openAI ? 'max_completion_tokens' : 'max_tokens'] = maxOutputTokens
+  }
+  if (openAI) body.stream_options = { include_usage: true }
+  if (config.baseUrl === 'https://api.deepseek.com') {
+    // Thinking mode requires replaying vendor-private reasoning on tool turns.
+    body.thinking = { type: 'disabled' }
+  }
+  if (request.temperature !== undefined && !(openAI && /^(?:gpt-5|o[134])/u.test(config.modelId))) {
+    body.temperature = request.temperature
+  }
   if (tools.length > 0) {
     body.tools = tools.map((tool) => ({
       type: 'function',
@@ -226,10 +254,7 @@ function readFrame(data: string): StreamFrame {
   // Falling through to the empty-delta branch would turn a provider failure
   // into a turn that simply said nothing, which the loop reports as completed.
   if (payload.error !== undefined && payload.error !== null) {
-    throw new ModelCallError(`模型服务在流中报告错误：${JSON.stringify(payload.error)}`, {
-      retryable: false,
-      status: null,
-    })
+    throw streamFailure(payload.error)
   }
   const usage = readUsage(payload.usage)
   const choices = payload.choices
@@ -273,7 +298,8 @@ function accumulateToolCallFragments(
     // back to the position keeps a single-call stream working.
     const rawIndex = record.index
     const index = typeof rawIndex === 'number' ? rawIndex : position
-    const existing = pending.get(index) ?? { name: '', argsJson: '' }
+    const existing: PendingToolCall = pending.get(index) ?? { name: '', argsJson: '' }
+    if (typeof record.id === 'string' && record.id) existing.callId = record.id
     const fn = record.function
     if (fn !== null && typeof fn === 'object' && !Array.isArray(fn)) {
       const fnRecord = fn as Record<string, unknown>
@@ -302,6 +328,6 @@ async function* emitPendingToolCalls(
         { retryable: false, status: null },
       )
     }
-    yield { type: 'toolCall', name: call.name, argsJson: call.argsJson }
+    yield { type: 'toolCall', ...call, argsJson: call.argsJson || '{}' }
   }
 }

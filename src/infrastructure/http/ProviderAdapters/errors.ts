@@ -86,8 +86,9 @@ export function modelCallErrorForThrown(endpoint: string, error: unknown): Model
   const aborted =
     typeof error === 'object' && error !== null && 'name' in error &&
     (error as { readonly name?: unknown }).name === 'AbortError'
-  const detail = describeThrown(error)
-  return new ModelCallError(`${endpoint} 请求失败${aborted ? '（已中止）' : ''}：${detail}`, {
+  // Plugin exceptions can include request material; only emit known diagnostics.
+  const detail = aborted ? '请求已取消。' : '请检查网络或本机模型服务是否已启动。'
+  return new ModelCallError(`${endpoint} 请求失败：${detail}`, {
     retryable: !aborted,
     status: null,
   })
@@ -114,6 +115,12 @@ export function truncateDetail(text: string): string {
   return `${codePoints.slice(0, ERROR_BODY_CHAR_LIMIT - 1).join('')}…`
 }
 
-function describeThrown(error: unknown): string {
-  return error instanceof Error ? `${error.name}: ${error.message}` : String(error)
+/** Provider error messages can echo request content and credentials, even on a 200. */
+export function streamFailure(value: unknown): ModelCallError {
+  const type = typeof value === 'object' && value !== null && 'type' in value ? value.type : null
+  const retryable = type === 'overloaded_error' || type === 'api_error' || type === 'rate_limit_error'
+  return new ModelCallError(
+    retryable ? '模型服务繁忙，请稍后重试。' : '模型服务在流中报告错误，请检查模型 ID、输入与权限。',
+    { retryable, status: null },
+  )
 }

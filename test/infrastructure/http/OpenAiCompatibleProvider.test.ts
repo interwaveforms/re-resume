@@ -209,6 +209,57 @@ describe('OpenAiCompatibleProvider', () => {
     ])
   })
 
+  it('pairs parallel calls and results with original ids and arguments on the next round', async () => {
+    const http = scriptedHttpClient([{ events: [frame({ choices: [{ delta: { tool_calls: [
+      { id: 'call_b', index: 1, function: { name: 'listResumes', arguments: '{}' } },
+      { id: 'call_a', index: 0, function: { name: 'search', arguments: '{"q":"a"}' } },
+    ] }, finish_reason: 'tool_calls' }] }), '[DONE]'] }])
+    const client = provider(http)
+    const chunks = await collectChunks(client.stream(request(), []))
+    expect(chunks.map((chunk) => chunk.type === 'toolCall' && chunk.callId)).toEqual(['call_a', 'call_b'])
+    const parts = chunks.map((chunk) => {
+      if (chunk.type !== 'toolCall') throw new Error('Missing tool call')
+      return { kind: 'toolResult' as const, callId: chunk.callId, toolName: chunk.name, argsJson: chunk.argsJson, content: 'ok' }
+    })
+    await collectChunks(client.stream(request({ messages: [
+      ...request().messages, { role: 'assistant', parts: [{ kind: 'text', text: '搜索' }] }, { role: 'user', parts },
+    ] }), []))
+    expect(http.lastBody().messages).toMatchObject([
+      { role: 'system' }, { role: 'user' },
+      { role: 'assistant', content: '搜索', tool_calls: [
+        { id: 'call_a', function: { name: 'search', arguments: '{"q":"a"}' } },
+        { id: 'call_b', function: { name: 'listResumes', arguments: '{}' } },
+      ] },
+      { role: 'tool', tool_call_id: 'call_a', content: 'ok' },
+      { role: 'tool', tool_call_id: 'call_b', content: 'ok' },
+    ])
+  })
+
+  it('omits empty credentials locally and uses provider-specific generation fields only at official endpoints', async () => {
+    const http = scriptedHttpClient([{ events: ['[DONE]'] }])
+    const local = new OpenAiCompatibleProvider({ ...CONFIG, http, apiKey: '', baseUrl: 'http://127.0.0.1:11434/v1' })
+    await collectChunks(local.stream(request(), []))
+    expect(http.requests[0]?.headers).not.toHaveProperty('authorization')
+    expect(http.lastBody()).not.toHaveProperty('thinking')
+    const deepseek = new OpenAiCompatibleProvider({ ...CONFIG, http, baseUrl: 'https://api.deepseek.com' })
+    await collectChunks(deepseek.stream(request(), []))
+    expect(http.lastBody().thinking).toEqual({ type: 'disabled' })
+    const openai = new OpenAiCompatibleProvider({ ...CONFIG, http, baseUrl: 'https://api.openai.com/v1' })
+    await collectChunks(openai.stream(request(), []))
+    expect(http.lastBody().max_completion_tokens).toBe(4096)
+    expect(http.lastBody()).not.toHaveProperty('max_tokens')
+  })
+
+  it('never includes an echoed credential in stream or transport failures', async () => {
+    for (const response of [
+      { status: 401, body: CONFIG.apiKey }, { events: [frame({ error: { message: CONFIG.apiKey } })] },
+      { events: [`not json: ${CONFIG.apiKey}`] },
+    ]) {
+      const failure = collectChunks(provider(scriptedHttpClient([response])).stream(request(), []))
+      await expect(failure).rejects.toMatchObject({ message: expect.not.stringContaining(CONFIG.apiKey), detail: expect.not.stringContaining(CONFIG.apiKey) })
+    }
+  })
+
   it('reports an error frame inside a 200 response', async () => {
     const http = scriptedHttpClient([{ events: [frame({ error: { message: 'content filtered' } })] }])
 

@@ -12,15 +12,15 @@
  * Constraints:
  * - Only ports and Clock/IdGenerator appear in the dependency record: the use
  *   cases cannot construct an adapter or reach the network themselves.
- * - The API key never leaves this layer except into the SecretStore (on save)
- *   or the injected adapter factory (on a connection test).
+ * - A key goes only to the SecretStore on save or to the injected adapter
+ *   factory on a probe. It must never appear in row fields or diagnostics.
  */
 
 import { DomainError } from '../../domain/shared/DomainError'
 import type { Clock } from '../../domain/shared/Clock'
 import type { IdGenerator } from '../../domain/shared/IdGenerator'
 import type { SecretStore } from '../../domain/generation/ports/SecretStore'
-import { isProviderKind } from '../../domain/settings/ProviderConfig'
+import { isLocalProviderEndpoint, isProviderEndpointAllowed, isProviderKind } from '../../domain/settings/ProviderConfig'
 import type { ProviderConfig, ProviderKind } from '../../domain/settings/ProviderConfig'
 import type { AppSettingsRepository } from '../../domain/settings/ports/AppSettingsRepository'
 import type { ProviderConfigRepository } from '../../domain/settings/ports/ProviderConfigRepository'
@@ -35,13 +35,15 @@ export const PROVIDER_MODEL_ID_MAX_LENGTH = 120
 export const PROVIDER_BASE_URL_MAX_LENGTH = 500
 
 /** The whole connection test must settle inside this budget. */
-export const PROVIDER_CONNECTION_TIMEOUT_MS = 3000
+export const PROVIDER_CONNECTION_TIMEOUT_MS = 20_000
 
 /** Output ceiling of the probe request; the test verifies reachability, not quality. */
 export const PROVIDER_PROBE_MAX_OUTPUT_TOKENS = 8
 
-/** Hosts that may be reached over plain HTTP because they never leave the machine. */
-const LOCAL_HTTP_HOSTS: readonly string[] = ['localhost', '127.0.0.1', '[::1]']
+/** The form and the model picker must agree on whether a credential is required. */
+export function canUseProvider(entry: ProviderListItem): boolean {
+  return entry.hasCredential || isLocalProviderEndpoint(entry.config.baseUrl)
+}
 
 export interface ProviderConfigurationDeps {
   readonly providers: ProviderConfigRepository
@@ -136,7 +138,7 @@ export function normaliseModelId(raw: string): string {
  * cleartext, and an address carrying its own credentials would duplicate the
  * one stored in the secure store.
  */
-export function normaliseBaseUrl(raw: string): string {
+export function normaliseBaseUrl(raw: string, kind: ProviderKind = 'openai-compatible'): string {
   const baseUrl = raw.trim()
   if (baseUrl === '') {
     throw new DomainError('blankRequiredField', 'API 地址不能为空。', {
@@ -148,20 +150,11 @@ export function normaliseBaseUrl(raw: string): string {
   if (codePointLength(baseUrl) > PROVIDER_BASE_URL_MAX_LENGTH) {
     throw fieldTooLong('API 地址', PROVIDER_BASE_URL_MAX_LENGTH)
   }
-  let parsed: URL
-  try {
-    parsed = new URL(baseUrl)
-  } catch {
-    throw invalidSettings('API 地址不是合法的 URL。')
+  const root = baseUrl.endsWith('/') ? baseUrl.slice(0, -1) : baseUrl
+  if (!isProviderEndpointAllowed(kind, root)) {
+    throw invalidSettings('请选择预设服务地址，或使用本机端口 11434、1234、8080 的 /v1 地址。')
   }
-  if (parsed.username !== '' || parsed.password !== '') {
-    throw invalidSettings('API 地址不能包含用户名或密码，密钥应单独填写。')
-  }
-  const localHttp = parsed.protocol === 'http:' && LOCAL_HTTP_HOSTS.includes(parsed.hostname)
-  if (parsed.protocol !== 'https:' && !localHttp) {
-    throw invalidSettings('API 地址必须以 https:// 开头（本机的 localhost 可以使用 http://）。')
-  }
-  return baseUrl
+  return root
 }
 
 export function requireProviderKind(value: unknown): ProviderKind {

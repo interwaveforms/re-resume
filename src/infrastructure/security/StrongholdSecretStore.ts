@@ -1,38 +1,25 @@
 /**
  * @file StrongholdSecretStore
- * @description Ciphertext storage for provider credentials. Only the reference
- * returned here is ever written to SQLite; the secret itself lives in the
- * Stronghold snapshot and never reaches the database, a log line or an export.
+ * @description Routes non-secret references to window memory or to the Store
+ * inside a password-encrypted Stronghold snapshot. The plugin's Vault cannot
+ * return a record; only the encrypted Store supports loading API credentials.
  *
- * Constraints:
- * - The password must come from the user or the OS credential prompt and must
- *   not be persisted anywhere. It is held in memory for the lifetime of this
- *   object.
- * - Records are kept in the client's key-value Store rather than in a Vault.
- *   In `@tauri-apps/plugin-stronghold` 2.4.0 the Vault exposes only insert,
- *   remove and the SLIP10/Ed25519 procedures — it has no read command at all
- *   (see dist-js/index.d.ts), so a Vault-stored secret cannot be loaded back
- *   from this runtime. The Store is the only readable path, and it lives
- *   inside the same password-encrypted snapshot.
- * - Every mutation is followed by Stronghold.save(): the snapshot is only
- *   persisted when it is explicitly saved.
+ * A separate path keeps legacy snapshots readable without using a legacy
+ * empty password to encrypt any new keys. No failure falls back to plaintext.
  */
 
-import type { Client, Store, Stronghold as StrongholdInstance } from '@tauri-apps/plugin-stronghold'
+import type { Store, Stronghold as StrongholdInstance } from '@tauri-apps/plugin-stronghold'
 import type { SecretStore } from '../../domain/generation/ports/SecretStore'
-
-/** The snapshot holds one client; this store owns all records inside it. */
-const DEFAULT_CLIENT_NAME = 're-resume'
-
-/** Namespaces secret records so a future use of the client cannot collide. */
-const SECRET_RECORD_PREFIX = 'secret:'
+import { providerKeyStorage } from '../../domain/settings/ProviderConfig'
 
 export interface StrongholdSecretStoreOptions {
-  /** Absolute path of the .hold snapshot file. */
   readonly snapshotPath: string
-  /** Snapshot password, supplied at unlock time and never stored. */
+  /** Password of an existing snapshot, supplied on boot. */
   readonly password: string
   readonly clientName?: string
+  /** Owned by one window, shared only across its composition-root rebuilds. */
+  readonly sessionKeys?: Map<string, string>
+  readonly protectedPassword?: () => string
 }
 
 interface StrongholdSession {
@@ -42,84 +29,102 @@ interface StrongholdSession {
 
 export class StrongholdSecretStore implements SecretStore {
   readonly #options: StrongholdSecretStoreOptions
-  #session: Promise<StrongholdSession> | null = null
+  readonly #keys: Map<string, string>
+  readonly #sessions = new Map<string, { password: string; opened: Promise<StrongholdSession> }>()
 
   constructor(options: StrongholdSecretStoreOptions) {
     this.#options = options
+    this.#keys = options.sessionKeys ?? new Map()
   }
 
   async store(ref: string, secret: string): Promise<void> {
-    const { stronghold, store } = await this.#open()
-    await store.insert(this.#recordKey(ref), Array.from(new TextEncoder().encode(secret)))
-    await stronghold.save()
+    if (providerKeyStorage(ref) === 'session') {
+      this.#keys.set(ref, secret)
+      return
+    }
+    if (!this.#password(ref).trim()) throw new Error('请先设置凭据库密码。')
+    const { store, stronghold } = await this.#open(ref)
+    const bytes = Array.from(new TextEncoder().encode(secret))
+    try {
+      await store.insert(`secret:${ref}`, bytes)
+      await stronghold.save()
+    } catch {
+      this.#sessions.delete(this.#path(ref))
+      throw new Error('密钥未能写入本机凭据库，请检查文件权限。')
+    } finally {
+      bytes.fill(0)
+    }
   }
 
   async load(ref: string): Promise<string | null> {
-    const { store } = await this.#open()
-    const bytes = await store.get(this.#recordKey(ref))
+    const storage = providerKeyStorage(ref)
+    if (storage === 'session') return this.#keys.get(ref) ?? null
+    // A locked credential must not prevent offline work on resumes.
+    if (storage === 'protected' && !this.#password(ref)) return null
+    const { store } = await this.#open(ref)
+    const bytes = await store.get(`secret:${ref}`)
     if (bytes === null) return null
     try {
       return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
-    } catch (error) {
-      throw new Error(
-        `The Stronghold record for reference "${ref}" holds bytes that are not valid UTF-8, ` +
-          `so it cannot be the secret this store wrote. The snapshot is damaged or was edited.`,
-        { cause: error },
-      )
+    } catch {
+      throw new Error('凭据库中的密钥记录损坏，请重新填写。')
+    } finally {
+      bytes.fill(0)
     }
   }
 
   async remove(ref: string): Promise<void> {
-    const { stronghold, store } = await this.#open()
-    await store.remove(this.#recordKey(ref))
-    await stronghold.save()
-  }
-
-  #recordKey(ref: string): string {
-    return `${SECRET_RECORD_PREFIX}${ref}`
-  }
-
-  /**
-   * One session for the lifetime of this object. Re-opening the snapshot would
-   * contend with the handle the plugin already caches, and a long-lived client
-   * is what the plugin's own examples assume.
-   */
-  async #open(): Promise<StrongholdSession> {
-    this.#session ??= this.#openSession()
-    return this.#session
-  }
-
-  async #openSession(): Promise<StrongholdSession> {
-    const { Stronghold } = await import('@tauri-apps/plugin-stronghold')
-    const clientName = this.#options.clientName ?? DEFAULT_CLIENT_NAME
-    const stronghold = await Stronghold.load(this.#options.snapshotPath, this.#options.password)
-    const client = await this.#resolveClient(stronghold, clientName)
-    return { stronghold, store: client.getStore() }
-  }
-
-  /**
-   * A snapshot written on another run has the client; a fresh install does not.
-   * Both failures are reported together: if creation also fails, knowing which
-   * client name was missing is the difference between a diagnosable error and
-   * a guess.
-   */
-  async #resolveClient(stronghold: StrongholdInstance, clientName: string): Promise<Client> {
+    if (providerKeyStorage(ref) === 'session') {
+      this.#keys.delete(ref)
+      return
+    }
+    const { store, stronghold } = await this.#open(ref)
     try {
-      return await stronghold.loadClient(clientName)
-    } catch (loadFailure) {
-      try {
-        return await stronghold.createClient(clientName)
-      } catch (createFailure) {
-        throw new Error(
-          `Stronghold client "${clientName}" is absent from the snapshot and could not be created. ` +
-            `Loading it failed with: ${describe(loadFailure)}. Creating it failed with: ${describe(createFailure)}`,
-          { cause: createFailure },
-        )
-      }
+      const removed = await store.remove(`secret:${ref}`)
+      if (removed === null) return
+      removed.fill(0)
+      await stronghold.save()
+    } catch {
+      this.#sessions.delete(this.#path(ref))
+      throw new Error('未能从本机凭据库删除密钥。')
     }
   }
-}
 
-function describe(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+  #path(ref: string): string {
+    const path = this.#options.snapshotPath
+    return providerKeyStorage(ref) === 'protected' ? `${path}.protected.hold` : path
+  }
+
+  #password(ref: string): string {
+    return providerKeyStorage(ref) === 'protected'
+      ? (this.#options.protectedPassword?.() ?? '')
+      : this.#options.password
+  }
+
+  async #open(ref: string): Promise<StrongholdSession> {
+    const path = this.#path(ref)
+    const password = this.#password(ref)
+    if (providerKeyStorage(ref) === 'protected' && !password.trim()) {
+      throw new Error('请先解锁凭据库。')
+    }
+    const cached = this.#sessions.get(path)
+    if (cached?.password === password) return cached.opened
+    const opened = this.#openSession(path, password)
+    this.#sessions.set(path, { password, opened })
+    try {
+      return await opened
+    } catch {
+      this.#sessions.delete(path)
+      throw new Error('凭据库未能解锁，请核对密码或检查本机凭据文件。')
+    }
+  }
+
+  async #openSession(path: string, password: string): Promise<StrongholdSession> {
+    const { Stronghold } = await import('@tauri-apps/plugin-stronghold')
+    const clientName = this.#options.clientName ?? 're-resume'
+    const stronghold = await Stronghold.load(path, password)
+    // The plugin resolves a missing client only by creating it on the loaded snapshot.
+    const client = await stronghold.loadClient(clientName).catch(() => stronghold.createClient(clientName))
+    return { stronghold, store: client.getStore() }
+  }
 }
