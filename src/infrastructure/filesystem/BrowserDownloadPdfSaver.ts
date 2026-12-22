@@ -16,12 +16,14 @@ import type { PdfFileSaver } from '../../domain/resume/ports/PdfFileSaver'
 import { sanitizePdfFileName } from './pdfFileName'
 
 export class BrowserDownloadPdfSaver implements PdfFileSaver {
-  async save(bytes: Uint8Array, suggestedName: string): Promise<string | null> {
+  async save(bytes: Uint8Array, suggestedName: string, format: 'pdf' | 'docx' = 'pdf'): Promise<string | null> {
     if (typeof document === 'undefined' || typeof URL.createObjectURL !== 'function') {
-      throw new Error('当前环境没有浏览器下载能力，无法保存 PDF。')
+      throw new Error(`当前环境没有浏览器下载能力，无法保存 ${format.toUpperCase()}。`)
     }
-    const fileName = sanitizePdfFileName(suggestedName)
-    const url = URL.createObjectURL(new Blob([new Uint8Array(bytes).buffer], { type: 'application/pdf' }))
+    const fileName = sanitizePdfFileName(suggestedName, format)
+    const type = format === 'docx'
+      ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'application/pdf'
+    const url = URL.createObjectURL(new Blob([new Uint8Array(bytes).buffer], { type }))
     try {
       const link = document.createElement('a')
       link.href = url

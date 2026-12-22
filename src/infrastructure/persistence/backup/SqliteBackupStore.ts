@@ -84,7 +84,9 @@ export class SqliteBackupStore implements BackupStore {
          AND NOT EXISTS (SELECT 1 FROM message_attachment m WHERE m.attachment_id = a.id)
          AND NOT EXISTS (SELECT 1 FROM job_posting j WHERE j.image_attachment_ids LIKE '%' || a.id || '%')
          AND NOT EXISTS (SELECT 1 FROM resume_revision r WHERE r.state_json LIKE '%' || a.id || '%')
-         AND NOT EXISTS (SELECT 1 FROM resume_snapshot s WHERE s.frozen_state_json LIKE '%' || a.id || '%')`,
+         AND NOT EXISTS (SELECT 1 FROM resume_snapshot s WHERE s.frozen_state_json LIKE '%' || a.id || '%')
+         AND NOT EXISTS (SELECT 1 FROM resume_edition e WHERE instr(e.snapshot_json, a.id) > 0)
+         AND NOT EXISTS (SELECT 1 FROM studio_state w WHERE instr(w.state_json, a.id) > 0)`,
       [createdBefore],
     )
   }

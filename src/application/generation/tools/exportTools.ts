@@ -27,7 +27,7 @@ export function createExportTools(deps: ToolPackDeps): readonly ToolDefinition<u
     defineTool({
       name: 'exportPdf',
       description:
-        '将简历导出为 PDF 并打开系统保存对话框。草稿导出当前文档，定稿导出冻结快照；返回保存路径或取消结果。',
+        '将简历导出为 PDF 并打开系统保存对话框。草稿导出当前文档，定稿导出冻结快照；只返回成功、取消状态和排版信息，不返回本地文件路径。',
       risk: 'write',
       schema: z.strictObject({
         resumeId: z.string().trim().min(1),
@@ -38,9 +38,9 @@ export function createExportTools(deps: ToolPackDeps): readonly ToolDefinition<u
             resumeId: asResumeId(input.resumeId),
           })
           return {
-            savedPath: result.savedPath,
+            saved: result.savedPath !== null,
             cancelled: result.savedPath === null,
-            suggestedFileName: result.suggestedFileName,
+            ...(result.archiveFailed ? { archiveFailed: true } : {}),
             pageCount: result.pageCount,
             frozen: result.frozen,
             overflows: result.overflows.length,

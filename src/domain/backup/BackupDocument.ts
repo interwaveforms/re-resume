@@ -48,7 +48,7 @@ export const BACKUP_DOCUMENT_VERSION = 1
  * applied in order, so this equals the number of registered migration files;
  * a document from another schema is refused rather than mapped optimistically.
  */
-export const BACKUP_SCHEMA_VERSION = 10
+export const BACKUP_SCHEMA_VERSION = 11
 
 /** The application marker that rejects a JSON file that is not ours. */
 export const BACKUP_APP_MARKER = 're-resume' as const
@@ -152,9 +152,27 @@ export const BACKUP_TABLES: readonly string[] = [
   'resume',
   'resume_revision',
   'resume_snapshot',
+  'studio_state',
+  'edition_file',
+  'resume_edition',
 ]
 
 const TABLE_SCHEMAS: Readonly<Record<string, TableSchema>> = {
+  studio_state: {
+    columns: { id: 'text', version: 'int', state_json: 'json' },
+    checkRow: (row) => JSON_OBJECT(row, 'state_json'),
+  },
+  edition_file: {
+    columns: { workspace_id: 'text', digest: 'text', data_base64: 'text' },
+    checkRow: (row) => BASE64_PATTERN.test(String(row.data_base64)) ? null : 'invalid edition bytes',
+  },
+  resume_edition: {
+    columns: {
+      id: 'text', workspace_id: 'text', resume_id: 'text', kind: 'text', label: 'text',
+      created_at: 'timestamp', delivered_at: 'nullableTimestamp', snapshot_json: 'json', digest: 'nullableText',
+    },
+    checkRow: (row) => ENUM_KIND(row, 'kind', ['version', 'pdf', 'docx']) ?? JSON_OBJECT(row, 'snapshot_json'),
+  },
   app_settings: {
     columns: {
       id: 'text',
@@ -609,7 +627,7 @@ function readEnvelope(raw: Readonly<Record<string, unknown>>): DateTime {
   if (raw.app !== BACKUP_APP_MARKER) {
     throw reject('app', 'the file was not exported by ReResume')
   }
-  if (raw.schemaVersion !== BACKUP_SCHEMA_VERSION) {
+  if (raw.schemaVersion !== BACKUP_SCHEMA_VERSION && raw.schemaVersion !== 10) {
     throw reject(
       'schemaVersion',
       `this build reads schema version ${BACKUP_SCHEMA_VERSION.toString()}`,
@@ -624,7 +642,13 @@ function readEnvelope(raw: Readonly<Record<string, unknown>>): DateTime {
 /** Reads the table map, or refuses the file that carries it. */
 function readTables(raw: Readonly<Record<string, unknown>>): BackupTables {
   if (!isRecord(raw.tables)) throw reject('tables', 'the field must be an object of tables')
-  return validateBackupTables(raw.tables as BackupTables)
+  const tables = raw.tables as BackupTables
+  if (raw.schemaVersion === 10) {
+    const legacy = ['studio_state', 'edition_file', 'resume_edition']
+    if (legacy.some((name) => name in tables)) throw reject('tables', 'unexpected table in a legacy backup')
+    return validateBackupTables({ ...tables, studio_state: [], edition_file: [], resume_edition: [] })
+  }
+  return validateBackupTables(tables)
 }
 
 /** Reads one attachment entry: its row, its base64 payload and the size they agree on. */

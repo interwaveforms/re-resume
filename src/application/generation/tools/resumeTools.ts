@@ -77,6 +77,7 @@ export function createResumeTools(deps: ToolPackDeps): readonly ToolDefinition<u
             {
               resumes: deps.resumes,
               entries: deps.entries,
+              customModules: deps.customModules,
               ids: deps.ids,
               clock: deps.clock,
             },
@@ -173,7 +174,7 @@ export function createResumeTools(deps: ToolPackDeps): readonly ToolDefinition<u
         executeSafely(async () => {
           const resumeId = asResumeId(input.resumeId)
           const result = await setSectionSelection(
-            { resumes: deps.resumes, entries: deps.entries, ids: deps.ids },
+            { resumes: deps.resumes, entries: deps.entries, customModules: deps.customModules, ids: deps.ids },
             {
               resumeId,
               moduleKind: input.moduleKind,

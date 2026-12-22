@@ -41,7 +41,7 @@ const DATABASE_URL: &str = "sqlite:re-resume.db";
 /// edit of an existing one. Version 3 was registered empty and stays empty; the
 /// information library schema is version 7, the conversation runtime version 8,
 /// the resume document schema version 9 and the removal of the superseded v1
-/// tables version 10.
+/// tables version 10. Version 11 stores the workspace directory and editions.
 const MIGRATION_001_INIT: &str =
     include_str!("../../src/infrastructure/persistence/migrations/001_init.sql");
 const MIGRATION_002_SETTINGS: &str =
@@ -62,6 +62,9 @@ const MIGRATION_009_RESUME: &str =
     include_str!("../../src/infrastructure/persistence/migrations/009_resume.sql");
 const MIGRATION_010_DROP_LEGACY: &str =
     include_str!("../../src/infrastructure/persistence/migrations/010_drop_legacy.sql");
+
+const MIGRATION_011_WORKSPACE: &str =
+    include_str!("../../src/infrastructure/persistence/migrations/011_workspace.sql");
 
 /// Name of the file holding the Stronghold key-derivation salt. The salt is not
 /// a secret — it is the Argon2 parameter that makes a password produce the same
@@ -144,6 +147,12 @@ fn migrations() -> Vec<Migration> {
             version: 10,
             description: "drop superseded v1 tables",
             sql: MIGRATION_010_DROP_LEGACY,
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 11,
+            description: "workspace state and immutable document editions",
+            sql: MIGRATION_011_WORKSPACE,
             kind: MigrationKind::Up,
         },
     ]

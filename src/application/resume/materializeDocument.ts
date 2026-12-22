@@ -40,7 +40,7 @@ import type { Resume } from '../../domain/resume/Resume'
 import type { MaterializedDocument, MaterializedWarning } from '../../domain/resume/ResumeSnapshot'
 import type { ResumeOverride } from '../../domain/resume/ResumeOverride'
 import type { ResumeSection } from '../../domain/resume/ResumeSection'
-import { sectionDisplayName } from '../../domain/resume/ResumeSection'
+import { sectionDisplayName, selectedValues } from '../../domain/resume/ResumeSection'
 import type { AppearanceSettings } from '../../domain/resume/AppearanceSettings'
 import { fontPairFamily } from '../../domain/resume/AppearanceSettings'
 import type { TextStyle } from '../../domain/resume/TextStyle'
@@ -152,7 +152,7 @@ class DocumentBuilder {
   readonly #entryOverrides: ReadonlyMap<string, ResumeOverride>
 
   constructor(input: MaterializeInput) {
-    this.#input = input
+    this.#input = { ...input, ...selectedValues(input.resume.document.sections, input.entries, input.customModules) }
     this.#styles = resolveStyles(input.template.tokens, input.resume.document.appearance)
     this.#sidebarMode =
       input.template.tokens.sidebarMode && input.resume.document.pageSetup.columns === 2
