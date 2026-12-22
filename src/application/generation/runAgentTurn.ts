@@ -133,6 +133,8 @@ export const DEFAULT_RUN_LIMITS: RunLimits = {
 }
 
 export interface RunAgentTurnDeps extends SharedGenerationPorts {
+  readonly workspaceNote?: string
+  readonly rememberTurn?: (id: MessageId, input: RunAgentTurnInput) => Promise<void>
   /**
    * Model used for the automatic conversation title. null disables model
    * naming; the truncated first message is used instead.
@@ -157,6 +159,8 @@ export interface RunAgentTurnDeps extends SharedGenerationPorts {
 }
 
 export interface RunAgentTurnInput {
+  readonly editMode?: 'read' | 'apply' | 'auto' | 'review'
+  readonly instruction?: string
   readonly conversationId: ConversationId
   /** The user turn, already built by the caller. */
   readonly userMessage: AppendMessageInput
@@ -232,13 +236,14 @@ async function preparePrompt(
   userMessage: Message,
 ): Promise<PreparedPrompt> {
   try {
+    await deps.rememberTurn?.(userMessage.id, input)
     const userParts = await buildUserParts(deps, userMessage.markdown, userMessage.attachmentIds)
     const context = await readContext(deps, input)
     if (!context.ok) return { ok: false, errorText: context.errorText }
     return {
       ok: true,
       chatMessages: [{ role: 'user', parts: userParts }],
-      systemPrompt: buildSystemPrompt(context.value),
+      systemPrompt: [buildSystemPrompt(context.value), deps.workspaceNote].filter(Boolean).join('\n\n'),
     }
   } catch (failure) {
     return { ok: false, errorText: describeFailure(failure) }
@@ -385,6 +390,8 @@ async function executeTurnTools(options: ExecuteTurnToolsOptions): Promise<ToolT
     results.push({
       kind: 'toolResult',
       toolName: call.name,
+      callId: call.callId,
+      argsJson: call.argsJson,
       content: truncateToolResult(outcome.content),
     })
     if (outcome.fault !== undefined) return { kind: 'failed', errorText: outcome.fault }
@@ -407,7 +414,7 @@ export async function runAgentTurn(
     id: asAgentRunId(deps.ids.next()),
     conversationId: input.conversationId,
     resumeId: input.activeResumeId,
-    jobPostingId: null,
+    jobPostingId: input.userMessage.contexts?.find((ref) => ref.kind === 'jobPosting')?.refId ?? null,
     status: 'running',
     errorText: null,
     promptTokens: null,
@@ -574,6 +581,7 @@ export async function runAgentTurn(
 }
 
 interface PendingToolCall {
+  readonly callId?: string
   readonly name: string
   readonly argsJson: string
 }
@@ -653,7 +661,7 @@ async function streamTurn(options: StreamTurnOptions): Promise<StreamTurnResult>
           continue
         }
         if (chunk.type === 'toolCall') {
-          toolCalls.push({ name: chunk.name, argsJson: chunk.argsJson })
+          toolCalls.push({ name: chunk.name, argsJson: chunk.argsJson, callId: chunk.callId })
           continue
         }
         options.onUsage({
@@ -800,7 +808,7 @@ async function readContext(
     readLibraryOverviewBlock(deps),
   ])
   const sources: AgentContextSources = {
-    preamble: buildFixedSystemPromptSections(),
+    preamble: [buildFixedSystemPromptSections(), deps.workspaceNote].filter(Boolean).join('\n\n'),
     resumeSummary,
     libraryOverview,
     chips,
@@ -825,6 +833,7 @@ async function readResumeSummaryBlock(
   input: RunAgentTurnInput,
   conversationResumeId: ResumeId | null,
 ): Promise<string | null> {
+  if (deps.workspaceNote && !input.activeResumeId) return null
   const resume = await findActiveResume(
     { resumes: deps.resumes },
     input.conversationId,

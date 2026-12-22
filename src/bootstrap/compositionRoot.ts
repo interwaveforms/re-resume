@@ -23,6 +23,15 @@ import type { Clock } from '../domain/shared/Clock'
 import type { IdGenerator } from '../domain/shared/IdGenerator'
 import type { FileStore } from '../domain/conversation/ports/FileStore'
 import type { CompositionRoot } from './capabilities'
+import type { EditionStore } from '../domain/resume/ports/EditionStore'
+import { SqliteEditionStore } from '../infrastructure/persistence/resume/SqliteEditionStore'
+import { SqliteStudioStore } from '../infrastructure/workspace/StudioStore'
+import { WorkspaceSession } from '../application/workspace/directory'
+import { protectContacts } from '../application/workspace/agentAccess'
+import { scopeChanges, scopeEntries, scopeModules } from '../application/workspace/scopeLibrary'
+import { scopeChat, scopeResumes } from './wiring/workspaceScope'
+import { createWorkspaceService } from './wiring/workspace'
+import type { WorkspaceService } from './wiring/workspace'
 import { describeAppInfo } from './buildInfo'
 import { createAppSettingsService, createBackupService } from './wiring/appSettings'
 import { createSeedDataService } from './wiring/seed'
@@ -147,12 +156,13 @@ async function resolveDatabaseFile(): Promise<string | null> {
 function createConversationRepositories(
   database: ManagedSqlDatabase,
   fileStore: FileStore,
+  workspaceId: string,
 ): ConversationRepositories {
   return {
     conversations: new SqliteConversationRepository(database),
     messages: new SqliteMessageRepository(database),
     messageContexts: new SqliteMessageContextRepository(database),
-    attachments: new SqliteAttachmentRepository(database),
+    attachments: new SqliteAttachmentRepository(database, workspaceId),
     jobPostings: new SqliteJobPostingRepository(database),
     runs: new SqliteAgentRunRepository(database),
     invocations: new SqliteToolInvocationRepository(database),
@@ -191,6 +201,8 @@ async function createConversationRuntime(input: {
   readonly ids: IdGenerator
   readonly pdfExporter: ResumePdfExporter
   readonly pdfSaver: PdfFileSaver
+  readonly workspace: WorkspaceService
+  readonly editions: EditionStore
 }): Promise<ReturnType<typeof createConversationService>> {
   const http = createTauriHttpClient()
   const model = await resolveActiveProvider({
@@ -208,12 +220,14 @@ async function createConversationRuntime(input: {
     library: { ...input.measuredLibrary, measurer: input.measurer },
     clock: input.clock,
     ids: input.ids,
-    model,
-    titleModel: model,
+    model: protectContacts(model),
+    titleModel: protectContacts(model),
     activeRuns: new ActiveRunRegistry(),
     secrets: providerSecrets,
     pdfExporter: input.pdfExporter,
     pdfSaver: input.pdfSaver,
+    editions: input.editions,
+    workspace: input.workspace,
     maxOutputTokens: DEFAULT_MAX_OUTPUT_TOKENS,
     onWarning: (message, warning) => {
       console.warn(`[conversation] ${message}`, warning)
@@ -263,21 +277,25 @@ function createProviderRuntime(input: {
 
 /** Binds the resume use cases to the database, the library and the measurer. */
 function createResumeRuntime(input: {
-  readonly database: ManagedSqlDatabase
-  readonly resumes: SqliteResumeRepository
-  readonly entries: SqliteInfoEntryRepository
-  readonly customModules: SqliteCustomModuleRepository
+  readonly desk: WorkspaceService['desk']
+  readonly resumes: ConversationLibrary['resumes']
+  readonly entries: ConversationLibrary['entries']
+  readonly customModules: ConversationLibrary['customModules']
+  readonly chat: ConversationRepositories
+  readonly editions: EditionStore
   readonly updateInfoEntry: ReturnType<typeof createInfoService>['updateEntry']
   readonly measurer: TextMeasurer
   readonly clock: Clock
   readonly ids: IdGenerator
 }): ReturnType<typeof createResumeService> {
   return createResumeService({
+    desk: input.desk,
     resumes: input.resumes,
     entries: input.entries,
     customModules: input.customModules,
-    jobPostings: new SqliteJobPostingRepository(input.database),
-    attachments: new SqliteAttachmentRepository(input.database),
+    editions: input.editions,
+    jobPostings: input.chat.jobPostings,
+    attachments: input.chat.attachments,
     updateInfoEntry: input.updateInfoEntry,
     measurer: input.measurer,
     clock: input.clock,
@@ -288,10 +306,12 @@ function createResumeRuntime(input: {
 /** The port implementations one native root owns for its whole lifetime. */
 interface RootRepositories {
   readonly settings: SqliteAppSettingsRepository
-  readonly customModules: SqliteCustomModuleRepository
-  readonly entries: SqliteInfoEntryRepository
-  readonly changes: SqliteChangeRecordRepository
-  readonly resumes: SqliteResumeRepository
+  readonly customModules: ConversationLibrary['customModules']
+  readonly entries: ConversationLibrary['entries']
+  readonly changes: ConversationLibrary['changes']
+  readonly resumes: ConversationLibrary['resumes']
+  readonly chat: ConversationRepositories
+  readonly editions: EditionStore
   readonly providerConfigs: SqliteProviderConfigRepository
   readonly secrets: StrongholdSecretStore
 }
@@ -301,22 +321,51 @@ function createRootRepositories(input: {
   readonly clock: Clock
   readonly ids: IdGenerator
   readonly stronghold: CompositionRootOptions['stronghold']
-}): RootRepositories {
-  const customModules = new SqliteCustomModuleRepository(input.database)
+  readonly session: WorkspaceSession
+  readonly chat: ConversationRepositories
+}): RootRepositories & { workspace: WorkspaceService } {
+  const { session, database } = input
+  const modules = new SqliteCustomModuleRepository(database)
+  const entries = new SqliteInfoEntryRepository(database, modules)
+  const resumes = scopeResumes(
+    new SqliteResumeRepository(database, input.clock, input.ids),
+    session,
+  )
+  const providerConfigs = new SqliteProviderConfigRepository(database)
+  const secrets = new StrongholdSecretStore(input.stronghold)
+  const getModel = async () =>
+    protectContacts(
+      await resolveActiveProvider({
+        providerConfigs,
+        secrets,
+        http: createTauriHttpClient(),
+        maxOutputTokens: DEFAULT_MAX_OUTPUT_TOKENS,
+      }),
+    )
   return {
-    settings: new SqliteAppSettingsRepository(input.database, input.clock),
-    customModules,
-    entries: new SqliteInfoEntryRepository(input.database, customModules),
-    changes: new SqliteChangeRecordRepository(input.database),
-    resumes: new SqliteResumeRepository(input.database, input.clock, input.ids),
-    providerConfigs: new SqliteProviderConfigRepository(input.database),
-    secrets: new StrongholdSecretStore(input.stronghold),
+    settings: new SqliteAppSettingsRepository(database, input.clock),
+    customModules: scopeModules(modules, session),
+    entries: scopeEntries(entries, session),
+    changes: scopeChanges(new SqliteChangeRecordRepository(database), session),
+    resumes,
+    chat: input.chat,
+    workspace: createWorkspaceService(
+      session,
+      input.chat.jobPostings,
+      entries,
+      resumes,
+      input.clock,
+      getModel,
+    ),
+    editions: new SqliteEditionStore(database, session.id),
+    providerConfigs,
+    secrets,
   }
 }
 
 /** The library and the resume capabilities, bound to the same repository set. */
 function createLibraryRuntime(input: {
-  readonly database: ManagedSqlDatabase
+  readonly desk: WorkspaceService['desk']
   readonly repositories: RootRepositories
   readonly measurer: TextMeasurer
   readonly clock: Clock
@@ -334,7 +383,9 @@ function createLibraryRuntime(input: {
     info,
     libraryChanges,
     resume: createResumeRuntime({
-      database: input.database,
+      desk: input.desk,
+      chat: input.repositories.chat,
+      editions: input.repositories.editions,
       resumes: input.repositories.resumes,
       entries: input.repositories.entries,
       customModules: input.repositories.customModules,
@@ -356,6 +407,8 @@ async function createAgentRuntime(input: {
   readonly ids: IdGenerator
   readonly pdfExporter: ResumePdfExporter
   readonly pdfSaver: PdfFileSaver
+  readonly workspace: WorkspaceService
+  readonly editions: EditionStore
 }): Promise<Pick<CompositionRoot, 'conversation' | 'providers'>> {
   const conversation = await createConversationRuntime({
     repositories: input.conversationRepositories,
@@ -367,6 +420,8 @@ async function createAgentRuntime(input: {
     ids: input.ids,
     pdfExporter: input.pdfExporter,
     pdfSaver: input.pdfSaver,
+    editions: input.editions,
+    workspace: input.workspace,
   })
   const providers = createProviderRuntime({
     providers: input.repositories.providerConfigs,
@@ -393,15 +448,25 @@ export async function createCompositionRoot(
   })
 
   try {
-    const ids = new RandomIdGenerator()
+    const session = await WorkspaceSession.load(
+      new SqliteStudioStore(database),
+      new RandomIdGenerator(),
+    )
+    const ids = session.ids
+    const fileStore = new TauriAttachmentStore()
+    const conversationRepositories = scopeChat(
+      createConversationRepositories(database, fileStore, session.id),
+      session,
+    )
     const repositories = createRootRepositories({
       database,
       clock,
       ids,
+      session,
+      chat: conversationRepositories,
       stronghold: options.stronghold,
     })
-    const fileStore = new TauriAttachmentStore()
-    const conversationRepositories = createConversationRepositories(database, fileStore)
+    const { workspace, editions } = repositories
     const measuredLibrary: Omit<ConversationLibrary, 'measurer'> = {
       entries: repositories.entries,
       customModules: repositories.customModules,
@@ -412,6 +477,8 @@ export async function createCompositionRoot(
     const agent = await createAgentRuntime({
       conversationRepositories,
       repositories,
+      workspace,
+      editions,
       measuredLibrary,
       measurer,
       clock,
@@ -419,8 +486,17 @@ export async function createCompositionRoot(
       pdfExporter,
       pdfSaver,
     })
-    const library = createLibraryRuntime({ database, repositories, measurer, clock, ids })
+    const library = createLibraryRuntime({
+      desk: workspace.desk,
+      repositories,
+      measurer,
+      clock,
+      ids,
+    })
     const pdfExport = createExportService({
+      editions,
+      clock,
+      ids,
       resumes: repositories.resumes,
       entries: repositories.entries,
       customModules: repositories.customModules,
@@ -446,6 +522,7 @@ export async function createCompositionRoot(
       clock,
     })
     return {
+      workspace,
       appInfo: describeAppInfo({ runtime: 'tauri', databaseFile: await resolveDatabaseFile() }),
       settings: createAppSettingsService({ repository: repositories.settings }),
       lastOpenedConversation: new BrowserLastOpenedConversationStore(),
