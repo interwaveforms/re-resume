@@ -18,6 +18,7 @@ import { z } from 'zod'
 import type { ToolContext } from '../../../domain/generation/ports/ToolRegistry'
 import {
   ACCENT_COLORS,
+  GRAPHIC_STYLES,
   HEADING_STYLES,
 } from '../../../domain/resume/AppearanceSettings'
 import type { AppearanceSettings } from '../../../domain/resume/AppearanceSettings'
@@ -285,6 +286,7 @@ export function createResumeTools(deps: ToolPackDeps): readonly ToolDefinition<u
         lineHeight: z.number().min(1.15).max(2).optional(),
         sectionSpacing: z.number().min(8).max(48).optional(),
         headingStyle: z.enum(HEADING_STYLES).optional(),
+        graphics: z.enum(GRAPHIC_STYLES).optional(),
       }),
       execute: (input, context: ToolContext) =>
         executeSafely(async () => {
@@ -297,6 +299,7 @@ export function createResumeTools(deps: ToolPackDeps): readonly ToolDefinition<u
               ? {}
               : { sectionSpacing: input.sectionSpacing }),
             ...(input.headingStyle === undefined ? {} : { headingStyle: input.headingStyle }),
+            ...(input.graphics === undefined ? {} : { graphics: input.graphics }),
           }
           if (Object.keys(patch).length === 0) {
             throw new DomainError('blankRequiredField', '至少提供一个要修改的外观字段。', {

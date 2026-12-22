@@ -19,6 +19,7 @@
  */
 
 import type { AttachmentId, LayoutBlockId } from '../shared/branded-id'
+import type { PrintSymbol } from './PrintGraphics'
 import type { TextStyle } from './TextStyle'
 
 /** Flow blocks take their position from the document, absolute ones from a box. */
@@ -51,6 +52,8 @@ export interface StyledParagraph {
 }
 
 export interface LayoutBlock {
+  /** Persist the semantic choice, not a renderer-specific path or arbitrary SVG. */
+  readonly symbol?: PrintSymbol
   readonly id: LayoutBlockId
   readonly role: LayoutRole
   readonly paragraphs: readonly StyledParagraph[]

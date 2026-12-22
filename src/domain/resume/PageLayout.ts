@@ -38,6 +38,8 @@ export interface LayoutInput {
 export interface TextLine {
   readonly text: string
   readonly x: number
+  /** Measured offset including paragraph spacing; older layout fixtures omit it. */
+  readonly top?: number
   readonly width: number
   readonly style: TextStyle
   /** The stretches of the line one family covers; a renderer draws one per run. */
@@ -47,11 +49,8 @@ export interface TextLine {
 /**
  * A block placed on a page.
  *
- * Drawing rule: a renderer starts the block's first line at `y` plus the first
- * paragraph's `spaceBefore`, and advances by `style.fontSize × style.lineHeight`
- * per line. That rule is the whole reason `TextLine` carries no `y` of its own,
- * and because the canvas and the PDF exporter follow it alike, the two outputs
- * cannot place a line differently.
+ * Line offsets are relative to the block origin, including all paragraph gaps.
+ * Renderers must not add paragraph spacing a second time.
  */
 export interface LaidOutBlock {
   readonly blockId: LayoutBlockId

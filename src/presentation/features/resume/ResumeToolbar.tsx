@@ -170,7 +170,7 @@ export function ResumeToolbar({ onAddToConversation }: ResumeToolbarProps = {}) 
   return (
     <div className="studio-revision-bar">
       <UndoRedoButtons resume={resume} busy={committing} />
-      <div className="studio-revision-group">
+      <div className="studio-revision-group" role="group" aria-label="对话与定稿">
         {onAddToConversation === undefined ? null : (
           <Button
             variant="secondary"
@@ -180,8 +180,10 @@ export function ResumeToolbar({ onAddToConversation }: ResumeToolbarProps = {}) 
             加入对话
           </Button>
         )}
-        <EditionHistoryAction key={resume.currentRevision} resume={resume} busy={committing} />
         <FreezeAction resume={resume} busy={committing} />
+      </div>
+      <div className="studio-revision-group studio-file-actions" role="group" aria-label="版本与导出">
+        <EditionHistoryAction key={resume.currentRevision} resume={resume} busy={committing} />
         {services.export.exportDocx && (
           <Button variant="secondary" size="small" disabled={committing} onClick={() => setFormat('docx')}>
             导出 DOCX

@@ -58,7 +58,8 @@ export function useCanvasViewportControls({
     const available = element.clientWidth - CANVAS_PADDING * 2
     if (available <= 0) return
     manualZoom.current = false
-    setZoom(available / pageWidth(page))
+    // Zoom is quantized to whole percentages. Rounding up adds a scrollbar.
+    setZoom(Math.floor(100 * available / pageWidth(page)) / 100)
   }, [page, setZoom])
   // The observer and the page-change effect need the latest fit without being
   // rebuilt by a document write: a rebuilt effect would reset a manual zoom.
@@ -78,7 +79,7 @@ export function useCanvasViewportControls({
 
   // The dock is resizable, so the observer re-applies the fit while the panel is
   // being dragged wider or narrower; a manual zoom wins from then on.
-  const canvasReady = page !== null
+  const canvasReady = page !== null && !!metrics?.pageBoxes.length
   useEffect(() => {
     if (!canvasReady) return
     const element = scrollRef.current
@@ -91,12 +92,12 @@ export function useCanvasViewportControls({
   }, [canvasReady])
 
   useEffect(() => {
-    if (fitRequest === 0) return
-    const element = scrollRef.current
-    if (element === null || page === null) return
-    const available = element.clientWidth - CANVAS_PADDING * 2
-    if (available > 0) setZoom(available / pageWidth(page))
-  }, [fitRequest, page, setZoom])
+    if (fitRequest !== 0) fitWidthRef.current()
+  }, [fitRequest])
+
+  useEffect(() => {
+    if (canvasReady && !manualZoom.current) fitWidthRef.current()
+  }, [canvasReady, page?.paper])
 
   // Ctrl/Cmd+wheel zooms around the pointer. The listener is installed natively
   // because React's synthetic wheel listener is passive, and a passive listener

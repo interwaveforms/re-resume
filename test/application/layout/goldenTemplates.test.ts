@@ -18,6 +18,7 @@ import {
 } from '../../../src/application/resume/materializeDocument'
 import type { MaterializeInput } from '../../../src/application/resume/materializeDocument'
 import { listTemplates } from '../../../src/domain/resume/Template'
+import { applyTemplate } from '../../../src/application/resume/setTemplate'
 import { contentWidth } from '../../../src/domain/resume/PageSetup'
 import { FixtureTextMeasurer } from '../../../src/infrastructure/measurement/FixtureTextMeasurer'
 import {
@@ -85,7 +86,8 @@ function inputFor(templateId: string): MaterializeInput {
   const template = listTemplates().find((candidate) => candidate.id === templateId)
   if (template === undefined) throw new Error(`template ${templateId} missing`)
   return {
-    resume: aResume({ document: aDocument({ templateId: template.id }) }).resume,
+    // A template switch assigns the initial columns; layout respects later edits.
+    resume: aResume({ document: applyTemplate(aDocument(), template) }).resume,
     entries: entriesMap(),
     customModules: modulesMap(),
     template,

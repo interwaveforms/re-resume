@@ -5,7 +5,8 @@
  * page must currently exist.
  *
  * Responsibilities:
- * - Allocate the identifier and the top of the z-order
+ * - Allocate the identifier and the top of the z-order for a new block, or
+ *   retain both for an image replacement in one undoable revision
  * - Verify the image attachment exists
  * - Verify the page index is inside the document the layout currently produces
  * - Persist the canvas through `commitResumeChange`
@@ -15,7 +16,7 @@
  * - Page dimensions come from the paper, so the box check needs no layout.
  */
 
-import type { AttachmentId, CanvasBlockId, ResumeId } from '../../domain/shared/branded-id'
+import type { AttachmentId, CanvasBlockId, ResumeId, RevisionId } from '../../domain/shared/branded-id'
 import { asCanvasBlockId } from '../../domain/shared/branded-id'
 import type { IdGenerator } from '../../domain/shared/IdGenerator'
 import type { CanvasBlock, CanvasBlockKind } from '../../domain/resume/CanvasLayout'
@@ -46,6 +47,9 @@ export interface AddCanvasBlockInput extends ChangeProvenance {
   readonly text?: string | null
   readonly textStyle?: TextStyle | null
   readonly attachmentId?: AttachmentId | null
+  /** Only an existing image can be replaced; a missing target never becomes an insert. */
+  readonly replaceImageBlockId?: CanvasBlockId
+  readonly expectedRevision?: RevisionId
 }
 
 export interface AddCanvasBlockDeps extends ResumeContentDeps {
@@ -63,6 +67,18 @@ export async function addCanvasBlock(
   input: AddCanvasBlockInput,
 ): Promise<AddCanvasBlockOutput> {
   const resume = await loadResume(deps.resumes, input.resumeId)
+  const targetId = input.replaceImageBlockId
+  const target = targetId === undefined ? undefined : resume.document.canvas.freeBlocks.find((block) => block.id === targetId)
+  if (targetId !== undefined && target === undefined) {
+    throw new DomainError('canvasBlockNotFound', 'The image to replace does not exist.', {
+      entity: 'canvasBlock', id: targetId, blockers: [targetId],
+    })
+  }
+  if (target && (target.kind !== 'image' || input.kind !== 'image')) {
+    throw new DomainError('invalidFieldValue', 'Only an image can replace another image.', {
+      entity: 'canvasBlock', id: target.id, blockers: ['kind'],
+    })
+  }
   const attachmentId = input.attachmentId ?? null
   if (input.kind === 'image') {
     if (attachmentId === null) {
@@ -72,11 +88,17 @@ export async function addCanvasBlock(
         blockers: ['attachmentId'],
       })
     }
-    if ((await deps.attachments.findById(attachmentId)) === null) {
+    const attachment = await deps.attachments.findById(attachmentId)
+    if (attachment === null) {
       throw new DomainError('attachmentNotFound', 'The attachment does not exist.', {
         entity: 'canvasBlock',
         id: '',
         blockers: [attachmentId],
+      })
+    }
+    if (attachment.kind !== 'image') {
+      throw new DomainError('unsupportedImageType', 'The attachment is not an image.', {
+        entity: 'canvasBlock', id: targetId ?? '', blockers: [attachmentId],
       })
     }
   }
@@ -89,26 +111,31 @@ export async function addCanvasBlock(
     })
   }
   const block: CanvasBlock = {
-    id: asCanvasBlockId(deps.ids.next()) as CanvasBlockId,
+    id: target?.id ?? asCanvasBlockId(deps.ids.next()),
     kind: input.kind,
     pageIndex: input.pageIndex,
     x: input.box.x,
     y: input.box.y,
     width: input.box.width,
     height: input.box.height,
-    zIndex: nextZIndex(resume.document.canvas.freeBlocks),
+    zIndex: target?.zIndex ?? nextZIndex(resume.document.canvas.freeBlocks),
     text: input.text ?? null,
     textStyle: input.textStyle ?? null,
     attachmentId,
   }
   assertCanvasBlock(block, resume.document.pageSetup)
+  const label = !target ? '添加画布元素' : target.attachmentId === attachmentId ? '调整图片布局' : '替换图片'
   const revision = await commitResumeChange(deps, input.resumeId, {
-    ...changeMeta('添加画布元素', input),
+    ...changeMeta(label, input),
     next: (state) => ({
       ...state,
-      canvas: { freeBlocks: [...state.canvas.freeBlocks, block] },
+      canvas: {
+        freeBlocks: target
+          ? state.canvas.freeBlocks.map((item) => item.id === target.id ? block : item)
+          : [...state.canvas.freeBlocks, block],
+      },
     }),
-  })
+  }, input.expectedRevision ?? resume.currentRevision)
   return { block, revision }
 }
 

@@ -105,10 +105,10 @@ export function CompositionEditor() {
     <div className="studio-stack composition-editor">
       <div className="studio-section-head">
         <h3 className="studio-subtitle">章节与条目</h3>
-        <p className="studio-hint">拖动或 Alt+↑/↓ 调整顺序；展开章节可同步信息库。已选条目保留选入时的内容。</p>
+        <p className="studio-hint">拖动或按 Alt + ↑ / ↓ 排序。空章节不打印。</p>
         {resume.status === 'draft' && model.sections.some((section) =>
           section.entryIds.length > (section.entrySnapshots?.length ?? 0)) ? (
-          <p className="studio-hint">旧版引用尚未固定，仍会随信息库变化。请展开对应章节，点击“同步本章”固定当前内容。</p>
+          <p className="studio-hint">旧版条目仍跟随信息库。展开章节，点“同步本章”固定内容。</p>
         ) : null}
       </div>
 

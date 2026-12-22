@@ -9,6 +9,8 @@
 import { describe, expect, it } from 'vitest'
 
 import { SqliteResumeRepository } from '../../../src/infrastructure/persistence/resume/SqliteResumeRepository'
+import { materializeDocument } from '../../../src/application/resume/materializeDocument'
+import { resolveTemplate } from '../../../src/domain/resume/Template'
 import { RowMappingError } from '../../../src/infrastructure/persistence/JsonEnvelope'
 import {
   asConversationId,
@@ -25,6 +27,9 @@ import { createMigratedDatabase } from '../../support/nodeSqliteDatabase'
 import type { NodeSqliteDatabase } from '../../support/nodeSqliteDatabase'
 import {
   FIXTURE_TIME,
+  entriesMap,
+  modulesMap,
+  FixedWidthTextMeasurer,
   TestClock,
   TestIds,
   aDividerBlock,
@@ -216,6 +221,24 @@ describe('snapshots and freezing', () => {
       createdAt: FIXTURE_TIME,
     }
   }
+
+  it('retains graphic choices and semantic chapter symbols when reopening a frozen document', async () => {
+    const h = harness()
+    const document = aDocument({ templateId: asTemplateId('masthead') })
+    const { resume, revision } = aResume({ document })
+    await h.repository.insertWithInitialRevision(resume, revision)
+    const materialized = materializeDocument({
+      resume, template: resolveTemplate(document.templateId), entries: entriesMap(),
+      customModules: modulesMap(), measurer: new FixedWidthTextMeasurer(),
+    })
+    await h.repository.appendSnapshot({ ...aSnapshot(resume.id, document), materialized }, revision.id)
+    const loaded = await h.repository.findById(resume.id)
+    expect(loaded?.document.appearance.graphics).toBe('badge')
+    const frozen = loaded?.snapshots[0]
+    expect(frozen?.frozenState.appearance.graphics).toBe('badge')
+    expect(frozen?.materialized.blocks.some((block) => block.symbol === 'education')).toBe(true)
+    expect(frozen?.materialized).toEqual(materialized)
+  })
 
   it('appends the snapshot and flips the status in one transaction', async () => {
     const h = harness()

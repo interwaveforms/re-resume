@@ -45,7 +45,6 @@ import type { AppearanceSettings } from '../../domain/resume/AppearanceSettings'
 import { fontPairFamily } from '../../domain/resume/AppearanceSettings'
 import type { TextStyle } from '../../domain/resume/TextStyle'
 import type { TemplateDefinition, TemplateTokens } from '../../domain/resume/Template'
-import { SIDEBAR_MODULE_KINDS } from '../../domain/resume/Template'
 import type { InfoEntryId, LayoutBlockId, ResumeSectionId } from '../../domain/shared/branded-id'
 import { asLayoutBlockId } from '../../domain/shared/branded-id'
 import { countCodePoints } from '../../domain/info/codePoints'
@@ -178,9 +177,10 @@ class DocumentBuilder {
     const { sidebar, main } = this.#sectionBlocks(sections)
 
     const leading = header === null ? [] : [header]
+    const headerOnRight = header?.placement.mode === 'flow' && header.placement.column === 2
     const blocks = this.#sidebarMode
-      ? [...leading, ...sidebar, ...summary, ...main]
-      : [...leading, ...summary, ...sidebar, ...main]
+      ? [...(headerOnRight ? [...sidebar, ...leading] : [...leading, ...sidebar]), ...summary, ...main]
+      : [...leading, ...summary, ...main]
     const canvasBlocks = [...resume.document.canvas.freeBlocks]
       .sort((left, right) => left.zIndex - right.zIndex)
       .map((block) => this.#freeBlock(block))
@@ -281,7 +281,7 @@ class DocumentBuilder {
             text: summary.text,
             style: this.#styles.entryBody,
             bullet: false,
-            spaceBefore: this.#input.template.tokens.sectionSpacing,
+            spaceBefore: this.#input.resume.document.appearance.sectionSpacing,
           },
         ],
         placement: this.#sidebarMode
@@ -306,17 +306,13 @@ class DocumentBuilder {
     const renderable = sections.filter(
       (section) => section.visible && section.moduleKind !== 'personal',
     )
-    if (!this.#sidebarMode) {
-      return { sidebar: [], main: renderable.flatMap((section) => this.#sectionOf(section)) }
+    const sidebar: LayoutBlock[] = []
+    const main: LayoutBlock[] = []
+    for (const section of renderable) {
+      const target = this.#sidebarMode && section.column === 1 ? sidebar : main
+      target.push(...this.#sectionOf(section))
     }
-    return {
-      sidebar: renderable
-        .filter((section) => SIDEBAR_MODULE_KINDS.has(section.moduleKind))
-        .flatMap((section) => this.#sectionOf(section)),
-      main: renderable
-        .filter((section) => !SIDEBAR_MODULE_KINDS.has(section.moduleKind))
-        .flatMap((section) => this.#sectionOf(section)),
-    }
+    return { sidebar, main }
   }
 
   #sectionOf(section: ResumeSection): readonly LayoutBlock[] {
@@ -337,6 +333,8 @@ class DocumentBuilder {
         this.#placeholderBlock(this.#missingSectionId(section), section),
       ]
     }
+    // A deleted custom module still needs the diagnostic above, even when empty.
+    if (section.entryIds.length === 0) return []
     const header = this.#sectionHeaderBlock(
       section,
       sectionDisplayName(section, customModule),
@@ -353,15 +351,17 @@ class DocumentBuilder {
   }
 
   #sectionHeaderBlock(section: ResumeSection, title: string): LayoutBlock {
+    const graphics = this.#input.resume.document.appearance.graphics
     return {
       id: sectionBlockId(section.id),
+      ...(graphics && graphics !== 'clean' && { symbol: section.moduleKind }),
       role: 'sectionHeader',
       paragraphs: [
         {
           text: title,
           style: this.#styles.sectionHeader,
           bullet: false,
-          spaceBefore: this.#input.template.tokens.sectionSpacing,
+          spaceBefore: this.#input.resume.document.appearance.sectionSpacing,
         },
       ],
       placement: this.#flowPlacement(section),
@@ -503,8 +503,7 @@ class DocumentBuilder {
 
   #flowPlacement(section: ResumeSection): LayoutBlock['placement'] {
     if (!this.#sidebarMode) return { mode: 'flow', columnSpan: 1, column: 'auto' }
-    const column = SIDEBAR_MODULE_KINDS.has(section.moduleKind) ? 1 : 2
-    return { mode: 'flow', columnSpan: 1, column }
+    return { mode: 'flow', columnSpan: 1, column: section.column }
   }
 
   #reportMissingEntry(entryId: InfoEntryId, sectionId: ResumeSectionId): void {

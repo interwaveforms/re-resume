@@ -23,6 +23,7 @@ import type { CanvasBlock } from '../../../src/domain/resume/CanvasLayout'
 import type { ResumeDocumentState } from '../../../src/domain/resume/DocumentState'
 import { DEFAULT_FONT_FAMILY } from '../../../src/domain/resume/TextStyle'
 import { resolveTemplate } from '../../../src/domain/resume/Template'
+import { applyTemplate } from '../../../src/application/resume/setTemplate'
 import type { PdfExportInput } from '../../../src/domain/resume/ports/ResumePdfExporter'
 import { asAttachmentId, asCanvasBlockId, asTemplateId } from '../../../src/domain/shared/branded-id'
 import { ReactPdfResumeExporter } from '../../../src/infrastructure/exporter/react-pdf/ReactPdfResumeExporter'
@@ -317,7 +318,8 @@ const GOLDEN_TEMPLATES: readonly GoldenTemplate[] = [
     pages: 1,
     nameX: 56,
     nameY: 765,
-    sectionX: 236,
+    // Body origin (236pt) plus the measured 20pt section icon advance.
+    sectionX: 256,
     sectionY: 734.1,
   },
 ]
@@ -325,7 +327,7 @@ const GOLDEN_TEMPLATES: readonly GoldenTemplate[] = [
 describe('studio collection', () => {
   it.each(['harbor', 'willow', 'ledger', 'masthead', 'timeline', 'folio'])(
     'prints searchable text and no extra decorative pages with %s', async (id) => {
-      const input = inputFor(aDocument({ templateId: asTemplateId(id) }))
+      const input = inputFor(applyTemplate(aDocument(), resolveTemplate(asTemplateId(id))))
       const bytes = await exporter.render(input)
       expect(await pageCount(bytes)).toBe(input.laidOut.pages.length)
       const text = (await mergedText(bytes)).replace(/\s/gu, '')

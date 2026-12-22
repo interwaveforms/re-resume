@@ -85,9 +85,8 @@ export interface TemplateDefinition {
 export const DEFAULT_TEMPLATE_ID: TemplateId = asTemplateId('classic-single')
 
 /**
- * Modules a sidebar template draws in its first column. The mapping is part of
- * the template's meaning, so it lives here rather than in the materializer; the
- * layout engine still receives column numbers only.
+ * Initial left-column assignments for new sections and template switches.
+ * Once saved, the section's own column takes precedence during layout.
  */
 export const SIDEBAR_MODULE_KINDS: ReadonlySet<InfoModuleKind> = new Set([
   'personal',

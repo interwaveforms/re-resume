@@ -37,7 +37,7 @@ export const twoColumnSidebar: TemplateDefinition = {
     columnGutter: 18,
   },
   defaults: {
-    appearance: appearanceFor('teal', 'accentBar', 12),
+    appearance: { ...appearanceFor('teal', 'accentBar', 12), graphics: 'line' },
     pageSetup: pageSetupFor(64, 2, { marginLeft: 56, marginTop: 56, marginBottom: 56 }),
   },
 }
