@@ -242,7 +242,7 @@ export class InMemoryResumeRepository implements ResumeRepository {
 
   #mintRevisionId(resumeId: ResumeId): RevisionId {
     this.#serial += 1
-    return asRevisionId(`revision-${resumeId}-${this.#serial}`)
+    return asRevisionId(resumeId.startsWith('ws_') ? `${resumeId}-revision-${this.#serial}` : `revision-${resumeId}-${this.#serial}`)
   }
 
   #trimHistory(id: ResumeId, cursorId: RevisionId): void {

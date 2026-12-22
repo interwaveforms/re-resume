@@ -15,10 +15,15 @@ import type { CustomModuleRepository } from '../../domain/info/ports/CustomModul
 import type { AttachmentRepository } from '../../domain/conversation/ports/AttachmentRepository'
 import type { JobPostingRepository } from '../../domain/generation/ports/JobPostingRepository'
 import type { ResumeRepository } from '../../domain/resume/ports/ResumeRepository'
+import type { EditionStore } from '../../domain/resume/ports/EditionStore'
+import { createEditionHistory } from '../../application/resume/editionHistory'
 import type { TextMeasurer } from '../../domain/resume/ports/TextMeasurer'
 import type { Clock } from '../../domain/shared/Clock'
 import type { IdGenerator } from '../../domain/shared/IdGenerator'
-import type { UpdateInfoEntryInput, UpdateInfoEntryOutput } from '../../application/info/updateInfoEntry'
+import type {
+  UpdateInfoEntryInput,
+  UpdateInfoEntryOutput,
+} from '../../application/info/updateInfoEntry'
 import type { ResumeRender, ResumeService } from '../capabilities'
 import type { FindMissingReferencesDeps } from '../../application/resume/findMissingReferences'
 import type { ResumeContentDeps, ResumeStoreDeps } from '../../application/resume/resumeSource'
@@ -53,7 +58,11 @@ import { writeSummaryOverride } from '../../application/resume/writeSummaryOverr
 import { loadMaterializedResume, loadResume } from '../../application/resume/resumeSource'
 import { listTemplates } from '../../domain/resume/Template'
 
+import type { ReviewDesk } from '../../application/workspace/review'
+
 export interface ResumeWiring {
+  readonly desk?: ReviewDesk
+  readonly editions?: EditionStore
   readonly resumes: ResumeRepository
   readonly entries: InfoEntryRepository
   readonly customModules: CustomModuleRepository
@@ -84,7 +93,25 @@ export function createResumeService(wiring: ResumeWiring): ResumeService {
     clock: wiring.clock,
   }
   const overrideDeps = { ...store, ids: wiring.ids, clock: wiring.clock }
+  const history = wiring.editions ? createEditionHistory(creationDeps, wiring.editions) : undefined
+  async function requireReviewed(id: ResumeId): Promise<void> {
+    if (!wiring.desk) return
+    const actual = await loadResume(wiring.resumes, id)
+    if ((await wiring.desk.inspect(actual)).items.length)
+      throw new Error('请先完成变更审阅，再保存或恢复版本。')
+  }
   return {
+    history: history && {
+      ...history,
+      async saveVersion(id, label) {
+        await requireReviewed(id)
+        return history.saveVersion(id, label)
+      },
+      async restoreRevision(edition, id, revision) {
+        await requireReviewed(id)
+        return history.restoreRevision(edition, id, revision)
+      },
+    },
     listResumes: () => wiring.resumes.listAll(),
     listTemplates,
     createResume: (input) => createResume(creationDeps, input),
@@ -92,12 +119,10 @@ export function createResumeService(wiring: ResumeWiring): ResumeService {
       duplicateResume({ ...store, ids: wiring.ids, clock: wiring.clock }, input),
     renameResume: (input) => renameResume({ ...store, clock: wiring.clock }, input),
     deleteResume: (resumeId) => deleteResume(store, resumeId),
-    updateResumeTarget: (input) =>
-      updateResumeTarget({ ...store, clock: wiring.clock }, input),
+    updateResumeTarget: (input) => updateResumeTarget({ ...store, clock: wiring.clock }, input),
     undo: (resumeId) => undoResumeChange(store, resumeId),
     redo: (resumeId) => redoResumeChange(store, resumeId),
-    setSectionSelection: (input) =>
-      setSectionSelection({ ...store, entries: wiring.entries, ids: wiring.ids }, input),
+    setSectionSelection: (input) => setSectionSelection(creationDeps, input),
     setSectionOrder: (input) => setSectionOrder(store, input),
     setSectionDisplay: (input) => setSectionDisplay(store, input),
     removeSection: (input) => removeSection(store, input),
@@ -131,21 +156,24 @@ export function createResumeService(wiring: ResumeWiring): ResumeService {
     resizeCanvasBlock: (input) => resizeCanvasBlock(store, input),
     removeCanvasBlock: (input) => removeCanvasBlock(store, input),
     materializeDocument: (input) => readMaterializedDocument(content, input),
-    renderResume: (resumeId) => renderResume(content, resumeId),
+    renderResume: (resumeId) => renderResume(content, resumeId, wiring.desk),
     listRevisions: (resumeId) => wiring.resumes.listRevisions(resumeId),
     updateCanvasBlockText: (input) => updateCanvasBlockText(content, input),
     findMissingReferences: (input) => findMissingReferences(referenceDeps, input),
     checkLayoutOverflow: (input) => checkLayoutOverflow(content, input),
-    freezeResume: (resumeId) =>
-      freezeResume(
+    freezeResume: async (resumeId) => {
+      await requireReviewed(resumeId)
+      return freezeResume(
         {
           ...content,
           jobPostings: wiring.jobPostings,
+          editions: wiring.editions,
           ids: wiring.ids,
           clock: wiring.clock,
         },
         resumeId,
-      ),
+      )
+    },
   }
 }
 
@@ -157,9 +185,11 @@ export function createResumeService(wiring: ResumeWiring): ResumeService {
 async function renderResume(
   content: ResumeContentDeps,
   resumeId: ResumeId,
+  desk?: ReviewDesk,
 ): Promise<ResumeRender> {
-  const resume = await loadResume(content.resumes, resumeId)
+  const stored = await loadResume(content.resumes, resumeId)
+  const view = desk && stored.status === 'draft' ? await desk.inspect(stored) : null
+  const resume = view && view.items.length ? { ...stored, document: view.document } : stored
   const rendered = await loadMaterializedResume(content, resume)
   return { resume, materialized: rendered.document, layout: rendered.layout }
 }
-
