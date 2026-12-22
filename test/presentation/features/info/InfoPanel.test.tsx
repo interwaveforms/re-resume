@@ -227,7 +227,11 @@ describe('InfoPanel editing', () => {
     expect(await screen.findByText('请填写学校。')).toBeInTheDocument()
 
     await user.type(screen.getByLabelText('学校 *'), '同济大学')
-    await user.selectOptions(screen.getByLabelText('学历 *'), 'bachelor')
+    const degree = screen.getByRole('combobox', { name: '学历 *' })
+    expect(degree).toBeRequired()
+    await user.click(degree)
+    await user.click(screen.getByRole('option', { name: '本科' }))
+    expect(degree).toHaveTextContent('本科')
     await user.type(screen.getByLabelText('开始时间 *'), '2017-09')
     await user.click(screen.getByRole('button', { name: '添加' }))
 
@@ -437,6 +441,15 @@ describe('InfoPanel custom modules', () => {
     const dialog = await screen.findByRole('dialog', { name: '新建自定义模块' })
     await user.type(within(dialog).getByLabelText('模块名称 *'), '证书')
     await user.type(within(dialog).getByLabelText('字段 1 名称'), '证书名称')
+    const type = within(dialog).getByRole('combobox', { name: '字段 1 类型' })
+    await user.click(type)
+    await user.keyboard('{End}{Escape}')
+    expect(type).toHaveFocus()
+    expect(type).toHaveTextContent('单行文本')
+    await user.click(type)
+    await user.click(screen.getByRole('option', { name: '多行文本' }))
+    expect(type).toHaveTextContent('多行文本')
+    expect(within(dialog).getByLabelText('字段 1 长度上限')).toHaveValue(2000)
     await user.click(within(dialog).getByRole('button', { name: '创建模块' }))
 
     await waitFor(() => {
@@ -474,6 +487,7 @@ describe('InfoPanel custom modules', () => {
     expect(await screen.findByRole('heading', { name: '证书' })).toBeInTheDocument()
     await user.click(await screen.findByRole('button', { name: '管理「证书」模块' }))
     const moduleDialog = screen.getByRole('dialog', { name: '编辑「证书」' })
+    expect(within(moduleDialog).getByRole('combobox', { name: '字段 1 类型' })).toBeDisabled()
     await user.click(within(moduleDialog).getAllByRole('button', { name: '删除字段' })[0]!)
     await user.click(within(moduleDialog).getByRole('button', { name: '保存' }))
 

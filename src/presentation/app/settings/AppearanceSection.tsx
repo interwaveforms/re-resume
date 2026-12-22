@@ -91,7 +91,7 @@ export function AppearanceSection() {
             value={settings.density}
             options={DENSITY_OPTIONS}
             hint="紧凑模式缩小控件与行高，适合小窗口。"
-            onChange={(event) => update({ density: event.target.value as Density })}
+            onChange={(density: Density) => update({ density })}
           />
         </div>
         <Switch

@@ -123,7 +123,7 @@ export function StylePresetPicker({ session, resume, pending }: Props) {
           value={item.name}
           disabled={busy}
           hint={`${getTemplate(item.templateId)?.name} · ${item.pageSetup.paper} · ${item.pageSetup.columns} 栏 · 字号 ${Math.round(item.appearance.fontScale * 100)}%`}
-          onChange={(event) => setSelected(event.target.value)}
+          onChange={setSelected}
         />
       ) : null}
       {error && !dialog ? <p role="alert">{error}</p> : null}

@@ -122,7 +122,7 @@ export function ProviderForm({ editing, busy, error, onSubmit, onCancel }: Provi
       <div className="settings-grid">
         <SelectField
           label="服务商" value={selected} options={PRESET_OPTIONS} disabled={disabled || !!editing}
-          onChange={(event) => selectPreset(event.target.value)}
+          onChange={selectPreset}
         />
         <TextField
           label="模型 ID" value={modelId} required disabled={disabled}
@@ -167,7 +167,7 @@ export function ProviderForm({ editing, busy, error, onSubmit, onCancel }: Provi
           <TextField label="名称" value={name} disabled={disabled} onChange={(event) => setName(event.target.value)} />
           <SelectField
             label="图片输入" value={imageSupport} options={IMAGE_SUPPORT_OPTIONS} disabled={disabled}
-            onChange={(event) => setImageSupport(event.target.value)}
+            onChange={setImageSupport}
           />
         </div>
       </details>

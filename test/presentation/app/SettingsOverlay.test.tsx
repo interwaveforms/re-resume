@@ -126,6 +126,24 @@ describe('SettingsOverlay', () => {
     await waitFor(() => expect(trigger).toHaveFocus(), { timeout: 3000 })
   })
 
+  it('lets the density menu own Escape and commits only a confirmed choice', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderOverlay()
+    await user.click(await screen.findByRole('button', { name: '打开设置' }))
+    const dialog = await screen.findByRole('dialog', { name: '设置' })
+    const density = within(dialog).getByRole('combobox', { name: '界面密度' })
+    await user.click(density)
+    await user.keyboard('{End}{Escape}')
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(density).toHaveFocus()
+    expect(useShellStore.getState().settingsOpen).toBe(true)
+    expect(useSettingsStore.getState().settings.density).toBe(DEFAULT_APP_SETTINGS.density)
+    await user.keyboard('{Enter}{End}{Enter}')
+    expect(useSettingsStore.getState().settings.density).toBe('compact')
+    await user.keyboard('{Escape}')
+    expect(useShellStore.getState().settingsOpen).toBe(false)
+  })
+
   it('keeps Tab inside the panel', async () => {
     const user = userEvent.setup({ delay: null })
     renderOverlay()

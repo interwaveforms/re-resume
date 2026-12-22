@@ -1,6 +1,7 @@
 /** @file Jobs Save a job locally first. Analysis and sending are always separate actions. */
 import { useEffect, useState } from 'react'
 import { useServices } from '../../app/ApplicationServicesProvider'
+import { Select } from '../../app/components/Select'
 import type { WorkspaceService } from '../../../bootstrap/wiring/workspace'
 import { useShellStore } from '../../app/stores/shellStore'
 import { useConversationStore } from '../conversation/stores/conversationStore'
@@ -251,21 +252,18 @@ export function Jobs({ workspace }: { readonly workspace: WorkspaceService }) {
               </details>
             )}
             <h3>经历与简历对照</h3>
-            <select
-              aria-label="选择对照简历"
+            <Select
+              label="选择对照简历"
               value={compare}
-              onChange={(e) => {
-                setCompare(e.target.value)
+              options={[
+                { value: '', label: '选择简历以检查实际呈现' },
+                ...resumes.map((item) => ({ value: item.id, label: item.title })),
+              ]}
+              onChange={(id) => {
+                setCompare(id)
                 setBlocks([])
               }}
-            >
-              <option value="">选择简历以检查实际呈现</option>
-              {resumes.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.title}
-                </option>
-              ))}
-            </select>
+            />
             <p>
               本地关键词命中：事实库 {lines.filter((row) => row.hits.length).length} /{' '}
               {lines.length}
