@@ -10,6 +10,7 @@ import type { InfoEntry } from '../../../domain/info/InfoEntry'
 import type { Resume } from '../../../domain/resume/Resume'
 import type { ResumeOverride } from '../../../domain/resume/ResumeOverride'
 import type { ResumeSection } from '../../../domain/resume/ResumeSection'
+import { selectedValues } from '../../../domain/resume/ResumeSection'
 import type { ResumeSectionId } from '../../../domain/shared/branded-id'
 import { selectableModules } from './resumeFormat'
 import type { StudioSelection } from './resumeStore'
@@ -61,9 +62,14 @@ export function compositionModelOf(
   const available = selectableModules(customModules).filter(
     (module) => !existing.has(`${module.moduleKind}:${module.customModuleId ?? ''}`),
   )
+  const values = selectedValues(
+    sections,
+    new Map(entries.map((entry) => [entry.id, entry])),
+    new Map(customModules.map((module) => [module.id, module])),
+  )
   return {
-    entriesById: new Map(entries.map((entry) => [entry.id, entry])),
-    customModulesById: new Map(customModules.map((module) => [module.id, module])),
+    entriesById: values.entries,
+    customModulesById: values.customModules,
     sections,
     availableModules: available,
     overrides: resume?.document.overrides ?? [],

@@ -53,9 +53,11 @@ export function groupSections(
 
 export interface ConversationListProps {
   readonly collapsed: boolean
+  readonly onConversation?: (open: () => void) => void
+  readonly onNewConversation?: () => void
 }
 
-export function ConversationList({ collapsed }: ConversationListProps) {
+export function ConversationList({ collapsed, onConversation, onNewConversation }: ConversationListProps) {
   const conversations = useConversationStore((state) => state.conversations)
   const groups = useConversationStore((state) => state.groups)
   const activeId = useConversationStore((state) => state.activeId)
@@ -106,11 +108,7 @@ export function ConversationList({ collapsed }: ConversationListProps) {
             <button
               type="button"
               className="sidebar-empty-action"
-              onClick={() => {
-                startNewConversation()
-                const region = document.querySelector<HTMLElement>('[data-region="conversation"]')
-                region?.focus()
-              }}
+              onClick={onNewConversation ?? startNewConversation}
             >
               开始第一个对话
             </button>
@@ -128,8 +126,12 @@ export function ConversationList({ collapsed }: ConversationListProps) {
                 conversation={conversation}
                 active={conversation.id === activeId}
                 onOpen={() => {
-                  void openConversation(conversation.id)
-                  document.querySelector<HTMLElement>('[data-region="conversation"]')?.focus()
+                  const open = (): void => {
+                    void openConversation(conversation.id)
+                    document.querySelector<HTMLElement>('[data-region="conversation"]')?.focus()
+                  }
+                  if (onConversation) onConversation(open)
+                  else open()
                 }}
                 onDelete={() => setDeleting(conversation)}
               />
@@ -211,6 +213,7 @@ function ConversationRow({ conversation, active, onOpen, onDelete }: Conversatio
           onChange={(event) => setDraft(event.target.value)}
           onBlur={commit}
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return
             if (event.key === 'Enter') {
               event.preventDefault()
               commit()

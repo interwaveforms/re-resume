@@ -9,6 +9,7 @@ import { Button } from '../../app/components/Button'
 import { EmptyState } from '../../app/components/EmptyState'
 import { Notice } from '../../app/components/Notice'
 import { CreateResumeDialog } from './ResumeLifecycle'
+import { EditionHistoryAction } from './EditionHistoryAction'
 
 export function StudioSkeleton() {
   return (
@@ -109,6 +110,7 @@ export function StudioEmptyState({
             </Button>
           }
         />
+        <EditionHistoryAction />
         <CreateResumeDialog
           key={createOpen ? 'create-open' : 'create-closed'}
           open={createOpen}

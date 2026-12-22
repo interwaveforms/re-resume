@@ -5,7 +5,7 @@
  * the sample library.
  *
  * Responsibilities:
- * - Export the whole database as one JSON file the user chooses where to keep
+ * - Offer a read-only profile package separately from the full restore document
  * - Validate an imported file, ask for confirmation with the row counts, then
  *   restore it and rebuild the root
  * - Guard the destructive clear behind typing 「清空」
@@ -22,6 +22,10 @@
 
 import { useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
+import {
+  PROFILE_PACKAGE_MARKER,
+  projectProfileBackup,
+} from '../../../application/settings/projectProfileBackup'
 import type { BackupImportSummary } from '../../../domain/backup/BackupDocument'
 import { BACKUP_SCHEMA_VERSION } from '../../../domain/backup/BackupDocument'
 import type { AppInfo } from '../../../bootstrap/capabilities'
@@ -40,9 +44,9 @@ export interface DataSectionProps {
 
 const CLEAR_CONFIRMATION = '清空'
 
-function backupFileName(now: Date): string {
+function backupFileName(now: Date, kind: 'backup' | 'profile' = 'backup'): string {
   const pad = (value: number): string => value.toString().padStart(2, '0')
-  return `re-resume-backup-${now.getFullYear().toString()}${pad(now.getMonth() + 1)}${pad(
+  return `re-resume-${kind}-${now.getFullYear().toString()}${pad(now.getMonth() + 1)}${pad(
     now.getDate(),
   )}-${pad(now.getHours())}${pad(now.getMinutes())}.json`
 }
@@ -83,16 +87,25 @@ export function DataSection({ appInfo }: DataSectionProps) {
   const [clearText, setClearText] = useState('')
 
   const canManageData = services.backup.canManageData
+  const session = services.workspace?.session
   const seeding = busy === 'seed'
   const clearReady = clearText === CLEAR_CONFIRMATION
 
-  const exportBackup = async (): Promise<void> => {
-    setBusy('export')
+  const exportBackup = async (kind: 'backup' | 'profile'): Promise<void> => {
+    setBusy(kind)
     setError(null)
     try {
+      const current = session?.space
       const document = await services.backup.exportDocument()
-      downloadTextFile(backupFileName(new Date()), JSON.stringify(document, null, 2))
-      showToast('success', '备份文件已生成')
+      if (kind === 'profile') {
+        if (!current) throw new Error('请先选择要导出的身份。')
+        const archive = projectProfileBackup(document, current)
+        downloadTextFile(backupFileName(new Date(), kind), JSON.stringify(archive, null, 2))
+        showToast('success', '当前身份资料包已生成')
+      } else {
+        downloadTextFile(backupFileName(new Date()), JSON.stringify(document, null, 2))
+        showToast('success', '备份文件已生成')
+      }
     } catch (failure) {
       setError(messageOf(failure))
     } finally {
@@ -118,6 +131,9 @@ export function DataSection({ appInfo }: DataSectionProps) {
         raw = JSON.parse(text)
       } catch {
         throw new Error('文件不是合法的 JSON。')
+      }
+      if (raw && typeof raw === 'object' && 'app' in raw && raw.app === PROFILE_PACKAGE_MARKER) {
+        throw new Error('这是单个身份的资料包，不能用于恢复。请选择完整备份文件。')
       }
       const summary = services.backup.inspectDocument(raw)
       setPendingImport({ raw, summary })
@@ -247,10 +263,32 @@ export function DataSection({ appInfo }: DataSectionProps) {
         </Notice>
       )}
 
+      {session && (
+        <section className="settings-group">
+          <h3 className="settings-group-title">当前身份资料包</h3>
+          <p className="settings-group-description">
+            仅导出「{session.profile.name}」所有工作空间的资料，包括私密条目、原始素材、岗位、对话、简历、历史版本和关联附件。不含其他身份、模型配置或密钥。
+          </p>
+          <p className="settings-group-description">
+            资料包为未加密的 JSON 文件，仅供查阅和留存，不能用于恢复。需要还原数据时，请使用完整备份。
+          </p>
+          <div className="settings-inline-actions">
+            <Button
+              variant="secondary"
+              disabled={!canManageData || busy !== null}
+              loading={busy === 'profile'}
+              onClick={() => void exportBackup('profile')}
+            >
+              导出当前身份资料包
+            </Button>
+          </div>
+        </section>
+      )}
+
       <section className="settings-group">
-        <h3 className="settings-group-title">备份</h3>
+        <h3 className="settings-group-title">完整备份</h3>
         <p className="settings-group-description">
-          导出会生成一个 JSON 文件，包含数据库中的全部行与附件内容。导入会整体替换当前数据；密钥不包含在备份中，恢复后需要重新填写。
+          完整备份包含所有身份、工作空间、原始素材、简历、导出记录和附件，文件未加密，请妥善保存。导入会整体替换当前数据；密钥不包含在备份中，恢复后需要重新填写。
         </p>
         <div className="settings-inline-actions">
           <input
@@ -266,8 +304,8 @@ export function DataSection({ appInfo }: DataSectionProps) {
           <Button
             variant="secondary"
             disabled={!canManageData || busy !== null}
-            loading={busy === 'export'}
-            onClick={() => void exportBackup()}
+            loading={busy === 'backup'}
+            onClick={() => void exportBackup('backup')}
           >
             导出备份
           </Button>

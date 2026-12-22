@@ -43,8 +43,11 @@ function providerListItem(overrides: Partial<ProviderConfig> = {}, hasCredential
   return { config: config(overrides), hasCredential, supportsImages: true }
 }
 
-function renderSection(providers: ReturnType<typeof createProviderDouble>) {
-  const root = stubCompositionRoot({ providers })
+function renderSection(providers: ReturnType<typeof createProviderDouble>, preview = false) {
+  const root = stubCompositionRoot({
+    providers,
+    appInfo: { version: '1', runtime: preview ? 'browser' : 'tauri', buildMode: 'test', license: 'Apache-2.0', databaseFile: null },
+  })
   return render(
     <ApplicationServicesProvider
       createRoot={async () => root}
@@ -92,11 +95,24 @@ describe('ProviderSection', () => {
     expect(screen.getByText('缺少密钥')).toBeInTheDocument()
   })
 
-  it('shows the empty state with the only action that makes sense', async () => {
+  it('opens preset setup directly and clears typed keys when switching destinations', async () => {
+    const user = userEvent.setup({ delay: null })
     renderSection(createProviderDouble({ items: [] }))
-
     expect(await screen.findByText('模型服务未配置')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '添加模型服务' })).toBeInTheDocument()
+    expect(screen.getByLabelText('模型 ID')).toHaveValue('deepseek-flash')
+    await user.type(screen.getByLabelText('API Key'), 'transient')
+    await user.selectOptions(screen.getByLabelText('服务商'), 'https://api.anthropic.com')
+    expect(screen.getByLabelText('API Key')).toHaveValue('')
+    expect(screen.getByLabelText('模型 ID')).toHaveValue('claude-sonnet-4-6')
+    await user.selectOptions(screen.getByLabelText('服务商'), 'http://127.0.0.1:11434/v1')
+    expect(screen.getByLabelText('API Key')).not.toBeRequired()
+  })
+
+  it('does not accept or test real credentials in a browser preview', async () => {
+    renderSection(createProviderDouble({ items: [] }), true)
+    expect(await screen.findByLabelText('API Key')).toBeDisabled()
+    expect(screen.getByRole('button', { name: '测试连接' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '保存并使用' })).toBeDisabled()
   })
 
   it('runs the connection probe and reports the latency without saving', async () => {
@@ -116,19 +132,27 @@ describe('ProviderSection', () => {
     const providers = createProviderDouble({ items: [] })
     renderSection(providers)
 
-    await user.click(await screen.findByRole('button', { name: '添加模型服务' }))
+    await user.selectOptions(await screen.findByLabelText('服务商'), 'https://api.openai.com/v1')
+    await user.click(screen.getByText('更多选项'))
+    await user.clear(screen.getByLabelText('名称'))
     await user.type(screen.getByLabelText('名称'), '本地网关')
-    await user.type(screen.getByLabelText('Base URL'), 'https://api.example.com/v1')
+    await user.clear(screen.getByLabelText('模型 ID'))
     await user.type(screen.getByLabelText('模型 ID'), 'model-2')
     await user.type(screen.getByLabelText('API Key'), 'secret-key')
-    await user.click(screen.getByRole('button', { name: '添加模型服务' }))
+    await user.click(screen.getByRole('button', { name: '测试连接' }))
+    expect(await screen.findByText('连接正常，42 ms')).toBeInTheDocument()
+    expect(providers.testProviderConnection).toHaveBeenCalledWith({ draft: expect.objectContaining({ modelId: 'model-2' }) })
+    expect(providers.saveProvider).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: '保存并使用' }))
 
     await waitFor(() =>
       expect(providers.saveProvider).toHaveBeenCalledWith(
         expect.objectContaining({
           name: '本地网关',
-          baseUrl: 'https://api.example.com/v1',
+          baseUrl: 'https://api.openai.com/v1',
           modelId: 'model-2',
+          activate: true,
+          storage: 'session',
           apiKey: 'secret-key',
           supportsImages: null,
         }),

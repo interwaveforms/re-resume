@@ -24,6 +24,7 @@ import {
   InMemoryJobPostingRepository,
 } from '../../src/infrastructure/preview/inMemoryConversationRepositories'
 import { InMemoryResumeRepository } from '../../src/infrastructure/preview/inMemoryResumeRepository'
+import { InMemoryEditionStore } from '../../src/infrastructure/preview/InMemoryEditionStore'
 import { ResumeEntryReferences } from '../../src/infrastructure/persistence/resume/ResumeEntryReferences'
 import { FixedClock, SequentialIdGenerator } from './fakeEnvironment'
 import { infoEntryFixture } from './infoFixtures'
@@ -100,6 +101,7 @@ export function newResumeStudioRoot(input?: {
     ids: new SequentialIdGenerator('info'),
   })
   const resume = createResumeService({
+    editions: new InMemoryEditionStore(),
     resumes,
     entries,
     customModules,

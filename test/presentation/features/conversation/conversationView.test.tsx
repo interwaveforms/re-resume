@@ -6,7 +6,7 @@
  * retry entry.
  */
 
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
@@ -169,6 +169,19 @@ describe('the composer', () => {
     await waitFor(() => expect(useRunStore.getState().started).toBe(true))
     expect((await screen.findAllByText('帮我改简历')).length).toBeGreaterThan(0)
     expect(await screen.findByText('收到。')).toBeInTheDocument()
+  })
+
+  it('allows text-only messages when the chosen model cannot read images', async () => {
+    renderView(createPreviewRoot())
+    await screen.findByRole('button', { name: /当前模型服务：示例模型服务/ })
+    act(() => {
+      useProviderStore.setState((state) => ({
+        providers: state.providers.map((provider) => ({ ...provider, supportsImages: false })),
+      }))
+    })
+    const input = screen.getByRole('textbox', { name: '输入消息' })
+    fireEvent.change(input, { target: { value: '整理经历' } })
+    expect(screen.getByRole('button', { name: '发送消息' })).toBeEnabled()
   })
 
   it('swaps send for stop and records the cancellation', async () => {

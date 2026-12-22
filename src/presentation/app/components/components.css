@@ -24,7 +24,12 @@
     background-color var(--duration-fast) var(--ease-standard),
     border-color var(--duration-fast) var(--ease-standard),
     color var(--duration-fast) var(--ease-standard),
-    box-shadow var(--duration-fast) var(--ease-standard);
+    box-shadow var(--duration-fast) var(--ease-standard),
+    transform var(--duration-base) var(--ease-enter);
+}
+
+.button:active:where(:not(:disabled)) {
+  transform: scale(0.975);
 }
 
 .button-medium {
@@ -584,6 +589,8 @@
 .dialog {
   width: 100%;
   max-width: 440px;
+  max-height: calc(100vh - var(--space-12));
+  overflow-y: auto;
   background: var(--surface-raised);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);

@@ -15,7 +15,9 @@
  *   shell reads the stores directly, and the regions read their own slices.
  */
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { CommandPalette } from './CommandPalette'
+import { useConversationStore } from '../features/conversation/stores/conversationStore'
 import type { CSSProperties } from 'react'
 import {
   clampUiScale,
@@ -34,7 +36,7 @@ import { SettingsOverlay } from './settings/SettingsOverlay'
 import { useGlobalShortcuts } from './shortcuts'
 import { Sidebar } from './Sidebar'
 import { useSettingsStore } from './stores/settingsStore'
-import { useShellStore } from './stores/shellStore'
+import { nextPanelMode, useShellStore } from './stores/shellStore'
 import type { FocusDomain } from './stores/shellStore'
 import { showToast } from './stores/toastStore'
 import { applyAppearance } from './theme/applyAppearance'
@@ -63,9 +65,70 @@ export function AppShell() {
   // The element that opened the dock, so closing it can give the keyboard back
   // to the control the reader used rather than dropping focus on the document.
   const panelReturnFocus = useRef<HTMLElement | null>(null)
+  const pendingPanelFocus = useRef(false)
   const previousPanel = useRef(rightPanel)
 
-  const collapsed = tier === 'compact' || collapsedPreference
+  const [palette, setPalette] = useState<'commands' | 'history' | null>(null)
+  const [expandedRail, setExpandedRail] = useState(false)
+  const [focused, setFocused] = useState(false)
+  const [activeTab, setActiveTab] = useState<'info' | 'resume'>('resume')
+  if (rightPanel === 'none' && focused) setFocused(false)
+  const collapsed = focused || (tier === 'compact' ? !expandedRail : collapsedPreference)
+  const drawer = tier === 'compact' && !focused && rightPanel !== 'none'
+  const toggleSidebar = (): void => {
+    setFocused(false)
+    if (tier === 'compact') setExpandedRail(collapsed)
+    else useShellStore.getState().setSidebarCollapsed(!collapsed)
+  }
+  const toggleFocus = (): void => {
+    if (rightPanel === 'none') setRightPanel('resume')
+    setFocused(!focused)
+  }
+  const toggleDock = (): void => {
+    const toggle = useShellStore.getState().togglePanelVisibility
+    if (rightPanel === 'none') toggle()
+    else requestInfoPanelClose(toggle)
+  }
+  const selectPanel = (panel: 'info' | 'resume', toggle = false): void => {
+    const visible = rightPanel === panel || rightPanel === 'both'
+    const next = tier === 'compact'
+      ? toggle && rightPanel === panel ? 'none' : panel
+      : visible && !toggle ? rightPanel : nextPanelMode(rightPanel, panel)
+    const change = (): void => {
+      setActiveTab(next === 'both' && canSplitPanels(viewportWidth) ? 'info' : panel)
+      if (rightPanel !== next) setRightPanel(next)
+    }
+    if (next === 'none' || next === 'resume' || (next === 'both' && panel === 'resume' && !canSplitPanels(viewportWidth))) {
+      requestInfoPanelClose(change)
+    } else change()
+  }
+  const togglePanel = (panel: 'info' | 'resume'): void => selectPanel(panel, true)
+  const focusInfoSearch = (): void => {
+    selectPanel('info')
+    requestInfoSearchFocus()
+  }
+  const showConversation = (open: () => void): void => {
+    const reveal = (): void => {
+      setFocused(false)
+      if (tier === 'compact' && rightPanel !== 'none') setRightPanel('none')
+      open()
+      focusRegion('conversation')
+    }
+    if (tier === 'compact' && rightPanel !== 'none') requestInfoPanelClose(reveal)
+    else reveal()
+  }
+  const newConversation = (): void => showConversation(useShellStore.getState().startNewConversation)
+
+  // Returning an entry to the composer should reveal its chip without
+  // disconnecting the conversation store during a focus-mode transition.
+  useEffect(() => useConversationStore.subscribe((state, previous) => {
+    if (state.composerFocusRequest === previous.composerFocusRequest) return
+    setFocused(false)
+    if (tier === 'compact' && useShellStore.getState().rightPanel !== 'none') {
+      requestInfoPanelClose(() => setRightPanel('none'))
+    }
+  }), [tier, setRightPanel])
+
   const maximum = tier === 'wide' ? PANEL_WIDTH_MAX : PANEL_WIDTH_NARROW_MAX
   let renderedWidth = Math.min(rightWidth, maximum)
   if (tier === 'wide' && rightPanel === 'both' && canSplitPanels(viewportWidth)) {
@@ -74,26 +137,23 @@ export function AppShell() {
   const shellStyle = { '--panel-right-width': `${renderedWidth}px` } as CSSProperties
 
   useGlobalShortcuts({
-    newConversation: () => {
-      useShellStore.getState().startNewConversation()
-      focusRegion('conversation')
-    },
+    newConversation,
+    commands: () => setPalette('commands'),
     toggleSettings: () => {
       const shell = useShellStore.getState()
       if (shell.settingsOpen) shell.closeSettings()
       else shell.openSettings()
     },
-    togglePanel: () => useShellStore.getState().togglePanelVisibility(),
-    focusInfoSearch: () => {
-      // The search field only exists while the information panel is mounted,
-      // so the shortcut opens the panel first; the panel's bridge delivers the
-      // focus request once the field exists.
-      const shell = useShellStore.getState()
-      if (shell.rightPanel === 'none') shell.setRightPanel('info')
-      else if (shell.rightPanel === 'resume') shell.setRightPanel('both')
-      requestInfoSearchFocus()
+    togglePanel: toggleDock,
+    focusInfoSearch,
+    focusDomain: (domain) => {
+      if (domain === 'conversation' && focused) {
+        useConversationStore.getState().requestComposerFocus()
+      } else if (domain === 'panel' && rightPanel === 'none') {
+        pendingPanelFocus.current = true
+        toggleDock()
+      } else focusRegion(domain)
     },
-    focusDomain: focusRegion,
     adjustScale: (direction) => {
       const current = useSettingsStore.getState().settings.uiScale
       const next = clampUiScale(current + direction * UI_SCALE_STEP)
@@ -125,6 +185,8 @@ export function AppShell() {
     if (previous === 'none' && rightPanel !== 'none') {
       const active = document.activeElement
       panelReturnFocus.current = active instanceof HTMLElement ? active : null
+      if (tier === 'compact' || pendingPanelFocus.current) focusRegion('panel')
+      pendingPanelFocus.current = false
       return
     }
     if (previous === 'none' || rightPanel !== 'none') return
@@ -132,7 +194,7 @@ export function AppShell() {
     panelReturnFocus.current = null
     if (target !== null && target.isConnected) target.focus()
     else focusRegion('conversation')
-  }, [rightPanel])
+  }, [rightPanel, tier])
 
   // The colour scheme can follow the operating system; a change there has to
   // reach the document even while nothing else about the settings changes.
@@ -151,9 +213,14 @@ export function AppShell() {
   // the event as handled.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
       const shell = useShellStore.getState()
-      if (shell.settingsOpen) return
+      if (shell.settingsOpen || document.querySelector('[aria-modal="true"]')) return
+      if (focused) {
+        event.preventDefault()
+        setFocused(false)
+        return
+      }
       if (tier === 'compact' && shell.rightPanel !== 'none') {
         event.preventDefault()
         // The drawer may hold an unsaved information draft; closing it is the
@@ -164,39 +231,66 @@ export function AppShell() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [tier])
+  }, [tier, focused])
 
   return (
-    <div className="shell" data-layout={tier} style={shellStyle}>
-      {/* While the settings surface is open the workbench behind it is inert
-          for assistive technology, which is what makes the overlay a dialog
-          rather than a panel drawn over a still-interactive page. */}
-      <div className="shell-body" aria-hidden={settingsOpen || undefined}>
-        <Sidebar collapsed={collapsed} />
+    <div className="shell" data-layout={tier} data-editor-focus={focused} style={shellStyle}>
+      <div className="shell-body" aria-hidden={settingsOpen || palette !== null || undefined}>
+        <Sidebar
+          collapsed={collapsed}
+          onToggleSidebar={toggleSidebar}
+          onTogglePanel={togglePanel}
+          onNewConversation={newConversation}
+          onConversation={showConversation}
+          onSearch={() => setPalette('history')}
+        />
         <WorkspaceIntegration />
         <main className="workspace">
-          <TopBar collapsed={collapsed} />
-          <div className="workspace-body">
+          <TopBar
+            collapsed={collapsed}
+            focused={focused}
+            onCommands={() => setPalette('commands')}
+            onTogglePanel={togglePanel}
+            onToggleFocus={toggleFocus}
+          />
+          <div className="workspace-body" data-drawer={drawer}>
             <section
               className="conversation region-focus"
               data-region="conversation"
               tabIndex={-1}
               aria-label="简历助手"
+              aria-hidden={focused || undefined}
+              inert={focused}
               onFocus={() => useShellStore.getState().setFocusDomain('conversation')}
             >
               <ConversationView />
             </section>
-            {tier === 'compact' && rightPanel !== 'none' ? (
+            {drawer ? (
               <div
                 className="drawer-scrim"
                 role="presentation"
                 onMouseDown={() => requestInfoPanelClose(() => setRightPanel('none'))}
               />
             ) : null}
-            <PanelDock tier={tier} />
+            <PanelDock tier={tier} focused={focused} activeTab={activeTab} onTabChange={setActiveTab} />
           </div>
         </main>
       </div>
+      {palette ? (
+        <CommandPalette
+          historyOnly={palette === 'history'}
+          focused={focused}
+          collapsed={collapsed}
+          onClose={() => setPalette(null)}
+          onNewConversation={newConversation}
+          onConversation={showConversation}
+          onToggleFocus={toggleFocus}
+          onToggleSidebar={toggleSidebar}
+          onTogglePanel={toggleDock}
+          onShow={selectPanel}
+          onSearchInfo={focusInfoSearch}
+        />
+      ) : null}
       <SettingsOverlay />
       <ToastRegion />
     </div>

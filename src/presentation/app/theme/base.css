@@ -29,16 +29,17 @@
   --radius-lg: 14px;
   --radius-xl: 18px;
   --radius-full: 999px;
-  --font-sans: -apple-system, blinkmacsystemfont, 'Segoe UI', 'PingFang SC',
-    'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-sans: -apple-system, blinkmacsystemfont, 'Segoe UI Variable Text', 'Segoe UI',
+    'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-display: -apple-system, blinkmacsystemfont, 'Segoe UI Variable Display', var(--font-sans);
   --font-mono: ui-monospace, sfmono-regular, 'JetBrains Mono', menlo, consolas, monospace;
 
   /* Interface scale and density: written by applyAppearance(). */
   --ui-scale: 1;
   --density: 1;
-  --text-size-xs: calc(11px * var(--ui-scale));
-  --text-size-sm: calc(12px * var(--ui-scale));
-  --text-size-base: calc(13px * var(--ui-scale));
+  --text-size-xs: max(10px, calc(12px * var(--ui-scale)));
+  --text-size-sm: max(11px, calc(13px * var(--ui-scale)));
+  --text-size-base: calc(14px * var(--ui-scale));
   --text-size-md: calc(15px * var(--ui-scale));
   --text-size-lg: calc(18px * var(--ui-scale));
   --text-size-xl: calc(22px * var(--ui-scale));
@@ -60,9 +61,11 @@
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
   --focus-ring-width: 2px;
   --focus-ring-offset: 2px;
-  --sidebar-width: 216px;
-  --sidebar-collapsed-width: 56px;
-  --titlebar-height: 52px;
+  --sidebar-width: clamp(224px, 18vw, 256px);
+  --sidebar-collapsed-width: 64px;
+  --titlebar-height: 56px;
+  --thread-width: 760px;
+  --thread-inset: clamp(16px, 2vw, 32px);
   --panel-right-width: 400px;
   --panel-right-min: 320px;
   --panel-right-max: 720px;

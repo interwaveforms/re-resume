@@ -7,6 +7,14 @@
  * result; this helper stays the compact summary beside the settings entry.
  */
 
+import type { ProviderListItem } from '../../application/settings/providerConfiguration'
+import { isLocalProviderEndpoint } from '../../domain/settings/ProviderConfig'
+
+/** Loopback models can answer without a credential; remote providers require one. */
+export function isConfiguredProvider(provider: ProviderListItem | null | undefined): provider is ProviderListItem {
+  return provider != null && (provider.hasCredential || isLocalProviderEndpoint(provider.config.baseUrl))
+}
+
 export type ProviderStatus = 'unconfigured' | 'configured-untested'
 
 export interface ProviderStatusDescription {

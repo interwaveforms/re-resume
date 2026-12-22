@@ -52,7 +52,7 @@ export const useProviderStore = create<ProviderState>((set, get) => ({
     if (service === next) return
     service = next
     generation += 1
-    set({ providers: [], activeProviderId: null, status: 'idle', error: null, tested: {} })
+    set({ providers: [], activeProviderId: null, status: 'idle', error: null, tested: {}, testing: new Set() })
     if (next !== null) void get().refresh()
   },
 
@@ -82,9 +82,11 @@ export const useProviderStore = create<ProviderState>((set, get) => ({
     if (current === null) return false
     try {
       await current.setActiveProvider({ id: providerId })
+      if (current !== service) return false
       await get().refresh()
-      return true
+      return current === service
     } catch (failure) {
+      if (current !== service) return false
       set({ error: describeError(failure) })
       return false
     }
@@ -96,11 +98,13 @@ export const useProviderStore = create<ProviderState>((set, get) => ({
     set((state) => ({ testing: new Set(state.testing).add(providerId) }))
     try {
       const result = await current.testProviderConnection({ id: providerId })
+      if (current !== service) return
       set((state) => ({
         tested: { ...state.tested, [providerId]: result },
         testing: without(state.testing, providerId),
       }))
     } catch (failure) {
+      if (current !== service) return
       set((state) => ({
         error: describeError(failure),
         testing: without(state.testing, providerId),

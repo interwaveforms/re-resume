@@ -115,7 +115,7 @@ describe('resume studio store', () => {
     expect(studio().revisions).toHaveLength(revisionsBefore)
   })
 
-  it('refuses to freeze while a referenced entry is missing, then reports it', async () => {
+  it('keeps selected text after its source is deleted and freezes that snapshot', async () => {
     const root = newResumeStudioRoot()
     const seeded = await seedResume(root, {
       title: '前端简历',
@@ -127,10 +127,15 @@ describe('resume studio store', () => {
     await attachTo(root)
     await reloadSelected()
 
-    expect(studio().materialized?.missingReferences.length).toBeGreaterThan(0)
-    expect(await studio().freeze()).toBe(false)
-    expect(studio().actionError?.message ?? '').toMatch(/失效|引用/)
+    expect(studio().entries.some((entry) => entry.id === 'entry-project')).toBe(false)
+    const before = studio().materialized
+    expect(before?.missingReferences).toEqual([])
+    expect(before?.blocks.flatMap((block) => block.paragraphs.map((item) => item.text)))
+      .toContain('负责结算链路的组件化拆分。')
+    expect(await studio().freeze()).toBe(true)
     expect(studio().resume?.id).toBe(seeded.resumeId)
+    expect(studio().resume?.status).toBe('frozen')
+    expect(studio().resume?.snapshots[0]?.materialized).toEqual(before)
   })
 
   it('marks entries updated after the resume was saved', async () => {

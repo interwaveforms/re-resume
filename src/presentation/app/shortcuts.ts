@@ -20,6 +20,7 @@ import { useEffect, useRef } from 'react'
 import type { FocusDomain } from './stores/shellStore'
 
 export type ShortcutAction =
+  | { readonly kind: 'commands' }
   | { readonly kind: 'newConversation' }
   | { readonly kind: 'toggleSettings' }
   | { readonly kind: 'togglePanel' }
@@ -29,6 +30,7 @@ export type ShortcutAction =
   | { readonly kind: 'resetScale' }
 
 export interface ShortcutHandlers {
+  readonly commands?: () => void
   readonly newConversation: () => void
   readonly toggleSettings: () => void
   readonly togglePanel: () => void
@@ -50,15 +52,15 @@ export function isEditableTarget(target: EventTarget | null): boolean {
 type ShortcutKeyEvent = Pick<
   KeyboardEvent,
   'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'isComposing' | 'target'
->
+> & { readonly shiftKey?: boolean }
 
 export function shortcutForEvent(event: ShortcutKeyEvent): ShortcutAction | null {
   // An IME composition owns every key it sees, Escape included; a shortcut
   // fired in the middle of one would act on text the user has not committed.
-  if (event.isComposing) return null
+  if (event.isComposing || !(event.ctrlKey || event.metaKey) || event.altKey) return null
+  // The palette is non-destructive and must remain reachable from the composer.
+  if (event.shiftKey && event.key.toLowerCase() === 'p') return { kind: 'commands' }
   if (isEditableTarget(event.target)) return null
-  if (!(event.ctrlKey || event.metaKey)) return null
-  if (event.altKey) return null
 
   switch (event.key.toLowerCase()) {
     case 'n':
@@ -90,6 +92,9 @@ export function shortcutForEvent(event: ShortcutKeyEvent): ShortcutAction | null
 
 function dispatch(action: ShortcutAction, handlers: ShortcutHandlers): void {
   switch (action.kind) {
+    case 'commands':
+      handlers.commands?.()
+      return
     case 'newConversation':
       handlers.newConversation()
       return
@@ -127,7 +132,10 @@ export function useGlobalShortcuts(handlers: ShortcutHandlers): void {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       const action = shortcutForEvent(event)
-      if (action === null) return
+      if (action === null || event.defaultPrevented) return
+      const modal = document.querySelector('[aria-modal="true"]')
+      if (modal !== null && !(action.kind === 'toggleSettings' && modal.classList.contains('settings-panel'))) return
+      if (event.repeat && action.kind !== 'scale') return
       event.preventDefault()
       dispatch(action, handlersRef.current)
     }
