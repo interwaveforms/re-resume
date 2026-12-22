@@ -46,6 +46,7 @@ const MIGRATION_FILES = [
   '008_conversation.sql',
   '009_resume.sql',
   '010_drop_legacy.sql',
+  '011_workspace.sql',
 ] as const
 
 /**
@@ -613,7 +614,7 @@ describe('migrations applied in order', () => {
 
     const applied = applyMigrations(database, MIGRATION_FILES.slice(1))
 
-    expect(applied).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10])
+    expect(applied).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
     // The v2 provider table replaces the legacy one rather than living beside
     // it: the old row has no fields the v2 shape could carry over.
     expect(countRows(database, 'provider_config')).toBe(0)
@@ -647,7 +648,7 @@ describe('migrations applied in order', () => {
   it('creates the v2 schema on a fresh database', () => {
     const database = openScratchDatabase()
 
-    expect(applyMigrations(database, MIGRATION_FILES)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+    expect(applyMigrations(database, MIGRATION_FILES)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
     expect(countRows(database, 'provider_config')).toBe(0)
     expectSettingsSchema(database)
     expectInformationLibrarySchema(database)

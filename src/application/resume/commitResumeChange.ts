@@ -23,7 +23,8 @@ import type { DocumentChange } from '../../domain/resume/DocumentState'
 import { validateResumeDocument } from '../../domain/resume/DocumentState'
 import { assertMutable } from '../../domain/resume/Resume'
 import type { Revision } from '../../domain/resume/Revision'
-import type { ResumeId } from '../../domain/shared/branded-id'
+import type { ResumeId, RevisionId } from '../../domain/shared/branded-id'
+import { DomainError } from '../../domain/shared/DomainError'
 import type { ResumeStoreDeps } from './resumeSource'
 import { loadResume } from './resumeSource'
 
@@ -31,9 +32,15 @@ export async function commitResumeChange(
   deps: ResumeStoreDeps,
   resumeId: ResumeId,
   change: DocumentChange,
+  expectedRevision?: RevisionId,
 ): Promise<Revision> {
   const resume = await loadResume(deps.resumes, resumeId)
   assertMutable(resume)
+  if (expectedRevision !== undefined && resume.currentRevision !== expectedRevision) {
+    throw new DomainError('revisionMismatch', 'The source revision changed during preparation.', {
+      entity: 'resume', id: resumeId, blockers: [expectedRevision, resume.currentRevision],
+    })
+  }
   const state = change.next(resume.document)
   validateResumeDocument(state)
   return deps.resumes.saveDocument(resumeId, state, change, resume.currentRevision)

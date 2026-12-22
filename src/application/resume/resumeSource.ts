@@ -29,6 +29,8 @@ import type { TextMeasurer } from '../../domain/resume/ports/TextMeasurer'
 import type { ResumeRepository } from '../../domain/resume/ports/ResumeRepository'
 import type { LayoutOutput } from '../../domain/resume/PageLayout'
 import type { MaterializedDocument } from '../../domain/resume/ResumeSnapshot'
+import { newestSnapshot } from '../../domain/resume/ResumeSnapshot'
+import type { ResumeDocumentState } from '../../domain/resume/DocumentState'
 import { DomainError } from '../../domain/shared/DomainError'
 import type { AgentRunId, ResumeId } from '../../domain/shared/branded-id'
 import type { MaterializeInput } from './materializeDocument'
@@ -86,17 +88,21 @@ export function templateOf(resume: Resume): TemplateDefinition {
 }
 
 /**
- * Builds the materializer input by reading the whole library. The library is a
- * few dozen rows and a resume can select any of them, so one read is cheaper
- * than asking per referenced entry.
+ * Only legacy or orphaned ids require a library lookup. A fully captured draft
+ * can still render and export when the library is unavailable.
  */
 export async function materializeInputOf(
   deps: ResumeContentDeps,
   resume: Resume,
 ): Promise<MaterializeInput> {
+  const { sections, overrides } = resume.document
+  const pinned = new Set(sections.flatMap((section) => section.entrySnapshots?.map((entry) => entry.id) ?? []))
+  const needsEntries = sections.some((section) => section.entryIds.some((id) => !pinned.has(id))) ||
+    overrides.some(({ target }) => target.kind === 'entry' && !pinned.has(target.entryId))
+  const needsModules = sections.some((section) => section.customModuleId !== null && !section.moduleSnapshot)
   const [entries, customModules] = await Promise.all([
-    deps.entries.listAll(),
-    deps.customModules.listAll(),
+    needsEntries ? deps.entries.listAll() : [],
+    needsModules ? deps.customModules.listAll() : [],
   ])
   return {
     resume,
@@ -114,9 +120,33 @@ export async function loadMaterializedResume(
   deps: ResumeContentDeps,
   resume: Resume,
 ): Promise<MaterializedResume> {
-  const input = await materializeInputOf(deps, resume)
-  const document = materializeDocument(input)
+  const snapshot = resume.status === 'frozen' ? newestSnapshot(resume) : undefined
+  const input: MaterializeInput = snapshot ? {
+    resume: { ...resume, document: snapshot.frozenState },
+    entries: new Map(), customModules: new Map(),
+    template: resolveTemplate(snapshot.frozenState.templateId), measurer: deps.measurer,
+  } : await materializeInputOf(deps, resume)
+  const document = snapshot?.materialized ?? materializeDocument(input)
   return { input, document, layout: layoutMaterializedDocument(input, document.blocks) }
+}
+
+/** Pin legacy ids when making a new, independent edition; never rewrite old revisions. */
+export function capturedState(input: MaterializeInput): ResumeDocumentState {
+  const state = input.resume.document
+  return {
+    ...state,
+    sections: state.sections.map((section) => {
+      const module = section.moduleSnapshot ?? (section.customModuleId === null
+        ? undefined : input.customModules.get(section.customModuleId))
+      if (section.entryIds.length === 0 && !module) return section
+      const retained = new Map(section.entrySnapshots?.map((entry) => [entry.id, entry]))
+      return {
+        ...section,
+        ...(module && { moduleSnapshot: module }),
+        entrySnapshots: section.entryIds.flatMap((id) => retained.get(id) ?? input.entries.get(id) ?? []),
+      }
+    }),
+  }
 }
 
 /**

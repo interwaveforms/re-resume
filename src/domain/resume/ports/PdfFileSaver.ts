@@ -1,6 +1,6 @@
 /**
  * @file PdfFileSaver
- * @description The platform capability of handing exported PDF bytes to the
+ * @description The platform capability of handing PDF or DOCX bytes to the
  * user: ask where to write them and write them there. Declared in the domain
  * because the application export flow depends on it and application may only
  * depend on domain types.
@@ -17,5 +17,5 @@ export interface PdfFileSaver {
    * Asks the user where to write the bytes and writes them. Returns the path
    * written, or null when the user dismissed the dialog.
    */
-  save(bytes: Uint8Array, suggestedName: string): Promise<string | null>
+  save(bytes: Uint8Array, suggestedName: string, format?: 'pdf' | 'docx'): Promise<string | null>
 }

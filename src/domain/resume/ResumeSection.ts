@@ -1,10 +1,9 @@
 /**
  * @file ResumeSection
  * @description One chapter of a resume: the module it draws from, the entries it
- * selects in render order, and the display decisions around them. A section is
- * what makes a resume a composition rather than a copy: it holds entry
- * identifiers, never entry content, so a library edit never silently rewrites a
- * saved resume.
+ * selects in render order, and the display decisions around them. Source ids
+ * remain available for explicit refresh; selection-time values are authoritative
+ * for display even if their sources subsequently change.
  *
  * Responsibilities:
  * - Declare a section and the canonical chapter order a new resume starts in
@@ -23,6 +22,7 @@
 import type { CustomModuleId, InfoEntryId, ResumeSectionId } from '../shared/branded-id'
 import { DomainError } from '../shared/DomainError'
 import type { CustomModuleDefinition } from '../info/CustomModule'
+import type { InfoEntry } from '../info/InfoEntry'
 import { MODULE_DESCRIPTORS } from '../info/InfoModuleKind'
 import type { InfoModuleKind } from '../info/InfoModuleKind'
 import { countCodePoints } from '../info/codePoints'
@@ -57,11 +57,29 @@ export interface ResumeSection {
   readonly displayName: string | null
   /** Render order inside the chapter. */
   readonly entryIds: readonly InfoEntryId[]
+  /** Absent on legacy references. Reordering never refreshes captured values. */
+  readonly entrySnapshots?: readonly InfoEntry[]
+  readonly moduleSnapshot?: CustomModuleDefinition
   readonly visible: boolean
   /** Only meaningful for two-column templates; single-column output is 1. */
   readonly column: 1 | 2
   /** 1..n, dense and unique. */
   readonly sortOrder: number
+}
+
+/** Library fallback is only for source ids not captured by a previous build. */
+export function selectedValues(
+  sections: readonly ResumeSection[],
+  liveEntries: ReadonlyMap<string, InfoEntry>,
+  liveModules: ReadonlyMap<string, CustomModuleDefinition>,
+) {
+  const entries = new Map(liveEntries)
+  const customModules = new Map(liveModules)
+  for (const section of sections) {
+    for (const entry of section.entrySnapshots ?? []) entries.set(entry.id, entry)
+    if (section.moduleSnapshot) customModules.set(section.moduleSnapshot.id, section.moduleSnapshot)
+  }
+  return { entries, customModules }
 }
 
 function sectionError(
@@ -145,8 +163,24 @@ function assertSectionShape(section: ResumeSection): void {
     throw sectionError('invalidFieldValue', 'A section order must be a positive integer.', section.id)
   }
   assertUniqueEntryIds(section)
+  assertCapturedSelection(section)
   assertSelectionLimit(section)
   assertSectionDisplayName(section)
+}
+
+/** A snapshot may not replace another chapter's values during materialization. */
+export function assertCapturedSelection(section: ResumeSection): void {
+  if (section.moduleSnapshot && section.moduleSnapshot.id !== section.customModuleId) {
+    throw sectionError('moduleKindMismatch', 'Mismatched module snapshot.', section.id)
+  }
+  const captured = new Set<InfoEntryId>()
+  for (const entry of section.entrySnapshots ?? []) {
+    if (!section.entryIds.includes(entry.id) || captured.has(entry.id) ||
+        entry.moduleKind !== section.moduleKind || entry.customModuleId !== section.customModuleId) {
+      throw sectionError('invalidFieldValue', 'Mismatched entry snapshot.', section.id, [entry.id])
+    }
+    captured.add(entry.id)
+  }
 }
 
 function assertUniqueEntryIds(section: ResumeSection): void {

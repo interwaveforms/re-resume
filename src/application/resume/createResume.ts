@@ -18,7 +18,6 @@
  *   hydrated.
  */
 
-import type { InfoEntryRepository } from '../../domain/info/ports/InfoEntryRepository'
 import type { InfoModuleKind } from '../../domain/info/InfoModuleKind'
 import type {
   ConversationId,
@@ -46,7 +45,7 @@ import {
 import { DomainError } from '../../domain/shared/DomainError'
 import type { ChangeProvenance, ResumeStoreDeps } from './resumeSource'
 import { changeMeta } from './resumeSource'
-import type { SectionSelection } from './sectionSelection'
+import type { SectionSelection, SectionSelectionDeps } from './sectionSelection'
 import { applySectionSelection } from './sectionSelection'
 
 export interface CreateResumeInput extends ChangeProvenance {
@@ -63,8 +62,7 @@ export interface CreateResumeOutput {
   readonly revisionId: RevisionId
 }
 
-export interface CreateResumeDeps extends ResumeStoreDeps {
-  readonly entries: InfoEntryRepository
+export interface CreateResumeDeps extends ResumeStoreDeps, SectionSelectionDeps {
   readonly ids: IdGenerator
   readonly clock: Clock
 }
@@ -86,7 +84,7 @@ export async function createResume(
   let document = initialDocument(template, deps.ids)
   for (const selection of input.initialSelection ?? []) {
     document = await applySectionSelection(
-      { entries: deps.entries },
+      deps,
       deps.ids,
       document,
       selection,

@@ -11,7 +11,7 @@
 
 import type { ExportService } from '../capabilities'
 import type { PdfExportDeps } from '../../application/export/exportPdf'
-import { exportPdf, preparePdfExport } from '../../application/export/exportPdf'
+import { exportDocx, exportPdf, preparePdfExport, retrieveOriginal } from '../../application/export/exportPdf'
 
 export type ExportWiringDeps = PdfExportDeps
 
@@ -19,5 +19,10 @@ export function createExportService(deps: PdfExportDeps): ExportService {
   return {
     preparePdfExport: (input) => preparePdfExport(deps, input),
     exportPdf: (input) => exportPdf(deps, input),
+    exportDocx: (input) => exportDocx(deps, input, async (render) => {
+      const { renderDocx } = await import('../../infrastructure/exporter/renderDocx')
+      return renderDocx(render)
+    }),
+    retrieveOriginal: (editionId) => retrieveOriginal(deps, editionId),
   }
 }
