@@ -36,6 +36,7 @@ import type { LaidOutBlock } from '../../../domain/resume/PageLayout'
 import type { PageSetup } from '../../../domain/resume/PageSetup'
 import { contentWidth, pageHeight, pageWidth } from '../../../domain/resume/PageSetup'
 import type { TemplateDefinition } from '../../../domain/resume/Template'
+import { paperMarks, printInk } from '../../../domain/resume/PaperArt'
 import { DEFAULT_FONT_FAMILY } from '../../../domain/resume/TextStyle'
 import type { PdfExportInput } from '../../../domain/resume/ports/ResumePdfExporter'
 import type { TextRun } from '../../../domain/resume/ports/TextMeasurer'
@@ -75,8 +76,24 @@ export function buildPdfDocument(input: PdfExportInput): ReactElement<DocumentPr
     <Document>
       {Array.from({ length: pageCount }, (_, pageIndex) => {
         const blocks = input.laidOut.blocks.filter((block) => block.pageIndex === pageIndex)
+        const marks = paperMarks(input.page, input.template, accent, blocks.map((block) => {
+          const source = sourceById.get(block.blockId)
+          const first = block.lines[0]
+          const top = input.page.marginTop + block.y
+          return {
+            id: block.blockId, x: input.page.marginLeft + block.x, top, width: block.width, height: block.height,
+            headingY: source?.role === 'sectionHeader' && first
+              ? top + (source.paragraphs[0]?.spaceBefore ?? 0) + first.style.fontSize * first.style.lineHeight / 2 : undefined,
+            freeText: source?.role === 'freeText' && source.placement.mode === 'absolute',
+          }
+        }))
         return (
           <Page key={pageIndex} size={[width, height]} style={{ padding: 0 }}>
+            {/* Page fills must not participate in the PDF engine's pagination pass. */}
+            {marks.map((mark, index) => (
+              <View key={`paper-${index}`} fixed style={{ position: 'absolute', left: mark.x, top: mark.y,
+                width: mark.width, height: mark.height, backgroundColor: mark.fill }} />
+            ))}
             {blocks.map((block) => {
               const source = sourceById.get(block.blockId)
               if (source === undefined) return null
@@ -182,7 +199,8 @@ function renderLines(
   accent: string | null,
 ): ReactNode {
   const header = isCenteredHeader(laidOut, template)
-  const linkColor = decorationColor(accent)
+  const ink = printInk(template, accent, laidOut.blockId, laidOut.columnIndex, source.placement.mode === 'absolute', INK)
+  const linkColor = ink === '#ffffff' ? ink : decorationColor(accent)
   const contactFontSize = linkLineFontSize(source, laidOut)
   let offset = source.paragraphs[0]?.spaceBefore ?? 0
   return laidOut.lines.map((line, index) => {
@@ -210,7 +228,7 @@ function renderLines(
           fontSize: line.style.fontSize,
           fontWeight: line.style.fontWeight,
           lineHeight: line.style.lineHeight,
-          color: INK,
+          color: ink,
         }}
       >
         {line.runs.flatMap((run, runIndex) =>
@@ -353,26 +371,12 @@ interface PageDecorationsProps {
 function PageDecorations(props: PageDecorationsProps): ReactNode {
   const { page, template, appearance, accent, headerName, pageIndex, pageCount } = props
   const decorations: ReactElement[] = []
-  const header = props.blocks.find((block) => block.blockId === HEADER_BLOCK_ID)
-  if (template.tokens.ruleAfterHeader && header !== undefined) {
-    decorations.push(
-      <View
-        key="header-rule"
-        style={{
-          position: 'absolute',
-          top: page.marginTop + header.y + header.height,
-          left: page.marginLeft,
-          width: contentWidth(page),
-          height: RULE_THICKNESS,
-          backgroundColor: INK,
-        }}
-      />,
-    )
-  }
+  // The header rule and page fills are drawn under the text by paperMarks.
   for (const block of props.blocks) {
     const source = props.sourceById.get(block.blockId)
     if (source === undefined) continue
-    const decoration = sectionHeaderDecoration(block, source, page, appearance, accent)
+    const headingAccent = template.tokens.paperArt === 'harbor' && block.columnIndex === 1 ? '#ffffff' : accent
+    const decoration = sectionHeaderDecoration(block, source, page, appearance, headingAccent)
     if (decoration !== null) decorations.push(decoration)
   }
   if (page.showPageNumber) {

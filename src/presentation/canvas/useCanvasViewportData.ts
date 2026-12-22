@@ -180,7 +180,7 @@ export function useCanvasViewportData(): CanvasViewportData {
     () =>
       resume === null
         ? null
-        : resolveDecoration(resume.document.appearance, resolveTemplate(resume.document.templateId)),
+        : resolveDecoration(resume.document.appearance, resolveTemplate(resume.document.templateId), resume.document.pageSetup),
     [resume],
   )
   const projected = useMemo(

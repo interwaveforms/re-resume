@@ -41,6 +41,7 @@ export interface TextStyleToken {
 
 /** The style and spacing decisions a template makes, without any content. */
 export interface TemplateTokens {
+  readonly paperArt?: 'harbor' | 'willow' | 'ledger' | 'masthead' | 'timeline' | 'folio'
   readonly name: TextStyleToken
   readonly contact: TextStyleToken
   readonly sectionHeader: TextStyleToken

@@ -1,6 +1,6 @@
 /**
  * @file twoColumnSidebar
- * @description The only bundled two-column template: a 34% sidebar carries the
+ * @description The original two-column template: a 34% sidebar carries the
  * identity, skills, awards and job intent, while the body column carries
  * education, internships, projects and custom modules. The sidebar is filled
  * first in document order, which is what lets `layout()` know nothing about

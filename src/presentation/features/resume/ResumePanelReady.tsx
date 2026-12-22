@@ -6,6 +6,8 @@
  */
 
 import type { Resume } from '../../../domain/resume/Resume'
+import { resolveTemplate } from '../../../domain/resume/Template'
+import { Icon } from '../../app/components/Icon'
 import { TabList } from '../../app/components/Tabs'
 import { CanvasViewport } from '../../canvas/CanvasViewport'
 import { AppearancePanel } from './AppearancePanel'
@@ -37,7 +39,7 @@ export function ResumePanelReady({
   return (
     <div className="resume-panel" data-frozen={resume.status === 'frozen' ? 'true' : undefined}>
       <ResumeLifecycle />
-      <ResumeToolbar onAddToConversation={onAddToConversation} />
+      <ResumeToolbar key={resume.id} onAddToConversation={onAddToConversation} />
       <ResumeNotices />
       <div className="studio-canvas">
         <CanvasViewport />
@@ -45,9 +47,19 @@ export function ResumePanelReady({
       <section className="studio-editors" aria-label="简历编辑">
         <div className="studio-editor-tabs">
           <TabList tabs={TABS} active={activeTab} onChange={onTabChange} label="简历编辑分区" />
-          <span className="studio-editor-state">
-            {resumeStatusLabel(resume.status)} · {resume.document.sections.length} 章
-          </span>
+          <button
+            type="button"
+            className="studio-style-jump"
+            title={`${resumeStatusLabel(resume.status)} · ${resume.document.sections.length} 章 · 查看全部模板`}
+            onClick={(event) => {
+              onTabChange('appearance')
+              const scroller = event.currentTarget.closest('.studio-editors')?.querySelector('.studio-editor-scroll')
+              if (scroller) scroller.scrollTop = 0
+            }}
+          >
+            <Icon name="palette" size={14} />
+            <span>{resolveTemplate(resume.document.templateId).name} · 换样式</span>
+          </button>
         </div>
         <div
           className="studio-editor-scroll"

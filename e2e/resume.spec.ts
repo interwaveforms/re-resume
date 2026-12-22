@@ -25,7 +25,7 @@ test.describe('the resume studio', () => {
 
     await page.getByRole('tab', { name: '外观' }).click()
     const gallery = page.getByRole('radiogroup', { name: '简历模板' })
-    await expect(gallery.getByRole('radio')).toHaveCount(6)
+    await expect(gallery.getByRole('radio')).toHaveCount(12)
     const technical = gallery.getByRole('radio', { name: /技术岗/ })
     await technical.click()
     await expect(technical).toHaveAttribute('aria-checked', 'true')
@@ -40,6 +40,28 @@ test.describe('the resume studio', () => {
     await expect(revision).not.toHaveText(initialRevision ?? '')
     await page.getByRole('button', { name: '重做' }).click()
     await expect(page.getByRole('button', { name: '重做' })).toBeDisabled()
+  })
+
+  test('filters visual styles, adopts the palette, and undoes a two-column switch', async ({ page }) => {
+    await openStudio(page)
+    await page.getByRole('button', { name: /换样式/ }).click()
+    const filters = page.getByRole('group', { name: '筛选简历模板' })
+    const gallery = page.getByRole('radiogroup', { name: '简历模板' })
+    await filters.getByRole('button', { name: '新增' }).click()
+    await expect(gallery.getByRole('radio')).toHaveCount(6)
+    await filters.getByRole('button', { name: '双栏' }).click()
+    await expect(gallery.getByRole('radio')).toHaveCount(4)
+    await gallery.getByRole('radio', { name: /深海侧栏/ }).click()
+    await expect(page.getByRole('radio', { name: '靛蓝' })).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByRole('button', { name: /深海侧栏 · 换样式/ })).toBeVisible()
+    await page.getByLabel('保留当前配色').check()
+    await filters.getByRole('button', { name: '单栏' }).click()
+    await expect(gallery.getByRole('radio')).toHaveCount(8)
+    await gallery.getByRole('radio', { name: /典藏信笺/ }).click()
+    await expect(page.getByRole('button', { name: /典藏信笺 · 换样式/ })).toBeVisible()
+    await expect(page.getByRole('radio', { name: '靛蓝' })).toHaveAttribute('aria-checked', 'true')
+    await page.getByRole('button', { name: '撤销' }).click()
+    await expect(page.getByRole('button', { name: /深海侧栏 · 换样式/ })).toBeVisible()
   })
 
   test('edits a canvas block inline and saves the new text', async ({ page }) => {

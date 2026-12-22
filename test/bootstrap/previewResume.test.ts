@@ -24,7 +24,7 @@ describe('preview resume service', () => {
       PREVIEW_CLASSIC_RESUME_ID,
       PREVIEW_TWO_COLUMN_RESUME_ID,
     ])
-    expect(root.resume.listTemplates()).toHaveLength(6)
+    expect(root.resume.listTemplates()).toHaveLength(12)
   })
 
   it('reads a materialized document and its page count without a font', async () => {
