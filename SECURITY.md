@@ -29,8 +29,8 @@ provider connection, and then only to the model endpoint configured in settings.
   into an `attachments/` directory beside the database as ordinary files. Exported
   PDFs are written wherever the user points the save dialog. Anyone with access
   to the user's account can read all of it.
-- **Provider credentials.** API keys are held in an encrypted Stronghold snapshot
-  unlocked by a password held in memory for the session. The key-derivation salt
+- **Provider credentials.** Keys stay in session memory by default. Optional
+  persistence uses a password-protected Stronghold snapshot. The key-derivation salt
   sits next to the snapshot; losing it makes the stored credentials unreadable.
   Keys are never written to the database, to an export, or to a log. Agent runs
   scrub known credential values before persisting tool arguments and results.
@@ -38,10 +38,11 @@ provider connection, and then only to the model endpoint configured in settings.
   relevant conversation and the tool results to the configured endpoint. The
   destination is declared as application configuration and the container's HTTP
   scope restricts requests to the origins listed in
-  `src-tauri/capabilities/default.json5` (`api.anthropic.com` and
-  `api.openai.com` today); redirects are checked against the same scope. Pointing
-  the application at a self-hosted endpoint requires adding that origin to the
-  capability file and shipping a new build.
+  `src-tauri/capabilities/default.json5`: specific OpenAI, Anthropic, DeepSeek,
+  and DashScope routes, and local chat endpoints on ports 11434, 1234 and 8080.
+  Redirects are disabled. Extraction sends the selected text segment after consent.
+  Automated contact masking cannot recognize all personal data. Inspect the text
+  before sending it. Profiles isolate application views, not OS access to files.
 - **Content security policy.** The production window runs under a policy that
   permits no remote script, style, font or connection origin. `wasm-unsafe-eval`
   is allowed because the PDF layout engine instantiates a WebAssembly module
@@ -52,8 +53,8 @@ provider connection, and then only to the model endpoint configured in settings.
   not used by a production build. The preview/demo assembly is compiled out of
   the production bundle.
 - **Plugin permissions.** The container grants the webview a minimal capability
-  set: the Tauri core path resolver, SQLite read/write, outbound HTTP for the two
-  named origins, the save dialog, and seven individual Stronghold commands. No
+  set: the Tauri core path resolver, SQLite read/write, outbound HTTP for the
+  configured routes, the save dialog, and seven individual Stronghold commands. No
   filesystem command is granted; export publishing and attachment reads/writes
   are application commands that validate their arguments on the native side.
   Message/confirm dialogs, shell, clipboard, global-shortcut and updater plugins
