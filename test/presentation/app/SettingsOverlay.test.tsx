@@ -151,7 +151,8 @@ describe('SettingsOverlay', () => {
 
     await user.click(within(dialog).getByRole('button', { name: '模型服务' }))
     expect(within(dialog).getAllByText('模型服务未配置').length).toBeGreaterThan(0)
-    expect(within(dialog).queryByRole('textbox')).toBeNull()
+    expect(within(dialog).getByRole('textbox', { name: /模型 ID/ })).not.toHaveValue('')
+    expect(within(dialog).getByLabelText(/API Key/, { selector: 'input' })).toHaveAttribute('type', 'password')
 
     await user.click(within(dialog).getByRole('button', { name: '数据' }))
     expect(within(dialog).getByText('存储位置')).toBeInTheDocument()

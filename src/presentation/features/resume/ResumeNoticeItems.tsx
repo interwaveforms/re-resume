@@ -90,11 +90,24 @@ export function ActionErrorNotice() {
 }
 
 export function MissingReferencesNotice() {
-  const missing = useResumeStore((state) => state.materialized?.missingReferences ?? [])
+  const missing = useResumeStore((state) => state.materialized?.missingReferences)
+  const resume = useResumeStore((state) => state.resume)
+  const entries = useResumeStore((state) => state.entries)
+  const modules = useResumeStore((state) => state.customModules)
+  const ids = new Set(entries.map((entry) => entry.id))
+  const moduleIds = new Set(modules.map((module) => module.id))
+  const detached = resume?.document.sections.flatMap((section) => {
+    const names = (section.entrySnapshots ?? []).filter((entry) => !ids.has(entry.id)).map((entry) => entry.title)
+    if (section.moduleSnapshot && !moduleIds.has(section.moduleSnapshot.id)) names.push(section.moduleSnapshot.name)
+    return names
+  }) ?? []
   const setActiveTab = useResumeStore((state) => state.setActiveTab)
   const selectSection = useResumeStore((state) => state.selectSection)
   const requestSection = useResumeStore((state) => state.requestSection)
-  if (missing.length === 0) return null
+  const note = detached.length > 0 ? (
+    <p>已保留选入时的快照。信息库中缺少 {detached.length} 项：{detached.slice(0, 3).join('、')}{detached.length > 3 ? '…' : ''}。</p>
+  ) : null
+  if (!missing?.length) return note && <Notice tone="info" title="部分资料来源已删除">{note}</Notice>
   const visible = missing.slice(0, 4)
   return (
     <Notice
@@ -106,6 +119,7 @@ export function MissingReferencesNotice() {
         </Button>
       }
     >
+      {note}
       <ul className="studio-reference-list">
         {visible.map((reference, index) => (
           <li key={`${reference.kind}-${index.toString()}`}>

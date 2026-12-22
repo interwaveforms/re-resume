@@ -20,7 +20,10 @@
  * - A frozen resume exports its snapshot, so the copy never changes afterwards.
  */
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { ResumeDocumentState } from '../../../domain/resume/DocumentState'
+import type { ExportFormat } from '../../../domain/resume/ports/EditionStore'
+import { ExportReview } from '../review/ExportReview'
 
 import type { PdfExportPlan, PdfExportWarning } from '../../../application/export/exportPdf'
 import type { Resume } from '../../../domain/resume/Resume'
@@ -34,7 +37,8 @@ import './exportDialog.css'
 const WARNING_TEXT: Readonly<Record<PdfExportWarning, string>> = {
   'missing-reference': '有失效的引用：导出文件中以「【缺失条目】」占位显示。',
   'text-overflow': '有内容超出页面：导出文件可能裁切，请先在画布上处理溢出。',
-  'draft-exported': '当前是草稿：导出的是正在编辑的内容。',
+  'draft-exported': '当前是草稿：将按所选内容导出，不会自动接受建议。',
+  'source-updated': '有来源已修改、删除或不可用。导出仍保留快照中的内容，请先核对时间、数字和个人贡献。',
   'missing-image': '有图片无法读取：导出文件中以灰色占位框显示。',
 }
 
@@ -42,24 +46,42 @@ type Phase = 'planning' | 'ready' | 'exporting' | 'failed'
 
 export interface ExportResumeDialogProps {
   readonly resume: Resume
+  readonly format?: ExportFormat
   readonly open: boolean
   readonly onClose: () => void
 }
 
-export function ExportResumeDialog({ resume, open, onClose }: ExportResumeDialogProps) {
+export function ExportResumeDialog({ resume, format = 'pdf', open, onClose }: ExportResumeDialogProps) {
   const services = useServices()
+  const [previewDocument, setPreviewDocument] = useState<ResumeDocumentState | null>(null)
+  const formatLabel = format.toUpperCase()
   const [attempt, setAttempt] = useState(0)
   const [phase, setPhase] = useState<Phase>('planning')
   const [plan, setPlan] = useState<PdfExportPlan | null>(null)
   const [error, setError] = useState<string | null>(null)
 
+  const saving = useRef(false)
+  const changePreview = useCallback((document: ResumeDocumentState | null) => {
+    if (saving.current) return
+    setPreviewDocument(document)
+    setPhase('planning')
+    setPlan(null)
+    setError(null)
+    setAttempt((value) => value + 1)
+  }, [])
+
   useEffect(() => {
     if (!open) return
     let cancelled = false
-    void services.export.preparePdfExport({ resumeId: resume.id }).then(
+    void services.export.preparePdfExport({ resumeId: resume.id, document: previewDocument }).then(
       (prepared) => {
         if (cancelled) return
-        setPlan(prepared)
+        setPlan(format === 'pdf' ? prepared : {
+          ...prepared,
+          suggestedFileName: prepared.suggestedFileName.replace(/\.pdf$/iu, '.docx'),
+          warnings: prepared.warnings.filter((warning) => warning !== 'text-overflow'),
+          overflows: [],
+        })
         setPhase('ready')
       },
       (failure: unknown) => {
@@ -71,29 +93,27 @@ export function ExportResumeDialog({ resume, open, onClose }: ExportResumeDialog
     return () => {
       cancelled = true
     }
-  }, [attempt, open, resume.id, services])
-
-  const retry = (): void => {
-    setPhase('planning')
-    setPlan(null)
-    setError(null)
-    setAttempt((value) => value + 1)
-  }
+  }, [attempt, format, open, previewDocument, resume.id, services])
 
   const confirm = (): void => {
     if (phase === 'failed') {
-      retry()
+      changePreview(previewDocument)
       return
     }
     if (plan === null || phase !== 'ready') return
+    const save = format === 'pdf' ? services.export.exportPdf : services.export.exportDocx
+    if (!save || saving.current) return
+    saving.current = true
     setPhase('exporting')
-    void services.export.exportPdf({ resumeId: resume.id }).then(
+    void save({ resumeId: resume.id, document: previewDocument }).then(
       (result) => {
         onClose()
         if (result.savedPath === null) showToast('info', '已取消导出，没有写入文件。')
-        else showToast('success', `已导出 PDF：${result.savedPath}`)
+        else if (result.archiveFailed) showToast('danger', `文件已保存，但归档失败，请保留原件：${result.savedPath}`)
+        else showToast('success', `已导出 ${formatLabel}：${result.savedPath}`)
       },
       (failure: unknown) => {
+        saving.current = false
         setError(describeError(failure).message)
         setPhase('failed')
       },
@@ -103,17 +123,23 @@ export function ExportResumeDialog({ resume, open, onClose }: ExportResumeDialog
   return (
     <Dialog
       open={open}
-      title="导出 PDF"
+      title={`导出 ${formatLabel}`}
       description={
         resume.status === 'frozen'
           ? '这份简历已定稿：导出的是定稿快照，内容不会随后续修改变化。'
           : '当前是草稿：导出的是正在编辑的内容；定稿后再导出可获得固定快照。'
       }
-      confirmLabel={confirmLabel(phase, plan)}
+      confirmLabel={confirmLabel(phase, plan, formatLabel)}
       busy={phase === 'planning' || phase === 'exporting'}
       onConfirm={confirm}
       onClose={onClose}
     >
+      <fieldset className="studio-review-options" disabled={phase === 'exporting'}>
+        <ExportReview resume={resume} onChange={changePreview} />
+      </fieldset>
+      {format === 'docx' && (
+        <p className="studio-export-status">Word 使用可编辑的单栏排版，画布元素转为行内内容，分页和位置可能与 PDF 不同。</p>
+      )}
       {phase === 'planning' ? (
         <p className="studio-export-status" role="status">
           正在检查排版…
@@ -124,25 +150,31 @@ export function ExportResumeDialog({ resume, open, onClose }: ExportResumeDialog
           {error ?? '导出没有完成，请重试。'}
         </p>
       ) : null}
-      {phase !== 'failed' && plan !== null ? <ExportPlanSummary plan={plan} /> : null}
+      {phase !== 'failed' && plan !== null ? (
+        <ExportPlanSummary plan={plan} format={format} reviewed={previewDocument !== null} />
+      ) : null}
     </Dialog>
   )
 }
 
-function confirmLabel(phase: Phase, plan: PdfExportPlan | null): string {
+function confirmLabel(phase: Phase, plan: PdfExportPlan | null, format: string): string {
   if (phase === 'failed') return '重试检查'
   if (plan !== null && (plan.warnings.length > 0 || plan.overflows.length > 0)) {
     return '仍然导出'
   }
-  return '导出 PDF'
+  return `导出 ${format}`
 }
 
-function ExportPlanSummary({ plan }: { readonly plan: PdfExportPlan }) {
+function ExportPlanSummary({ plan, format, reviewed }: {
+  readonly plan: PdfExportPlan
+  readonly format: ExportFormat
+  readonly reviewed: boolean
+}) {
   return (
     <div className="studio-export-summary">
       <dl className="studio-export-meta">
         <div>
-          <dt>页数</dt>
+          <dt>{format === 'pdf' ? '页数' : '画布参考页数'}</dt>
           <dd>{plan.pageCount.toString()} 页</dd>
         </div>
         <div>
@@ -151,7 +183,7 @@ function ExportPlanSummary({ plan }: { readonly plan: PdfExportPlan }) {
         </div>
         <div>
           <dt>来源</dt>
-          <dd>{plan.frozen ? '定稿快照' : '当前草稿'}</dd>
+          <dd>{plan.frozen ? '定稿快照' : reviewed ? '含待审阅建议' : '当前草稿'}</dd>
         </div>
       </dl>
       {plan.overflows.length > 0 ? (
@@ -164,7 +196,8 @@ function ExportPlanSummary({ plan }: { readonly plan: PdfExportPlan }) {
           <p className="studio-export-warnings-title">导出前请留意</p>
           <ul className="studio-export-warnings-list">
             {plan.warnings.map((warning) => (
-              <li key={warning}>{WARNING_TEXT[warning]}</li>
+              <li key={warning}>{format === 'docx' && warning === 'missing-image'
+                ? '有图片无法读取，文档会标记缺失。' : WARNING_TEXT[warning]}</li>
             ))}
           </ul>
         </div>

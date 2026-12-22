@@ -54,6 +54,7 @@ import { resolveStyles } from '../../../application/resume/materializeDocument'
 import type { ResolvedDecoration } from '../../../domain/resume/Decoration'
 import { resolveDecoration } from '../../../domain/resume/Decoration'
 import { describeError } from '../../app/errorMessages'
+import { showToast } from '../../app/stores/toastStore'
 import type { ReadableError } from '../../app/errorMessages'
 import { AGENT_HIGHLIGHT_MS } from '../../agentHighlightDuration'
 
@@ -174,13 +175,14 @@ interface ResumeStudioState {
   duplicateResume(): Promise<boolean>
   renameResume(title: string): Promise<boolean>
   deleteResume(): Promise<boolean>
-  setTemplate(templateId: TemplateDefinition['id']): Promise<boolean>
+  setTemplate(templateId: TemplateDefinition['id'], useTemplateAccent?: boolean): Promise<boolean>
   setAppearance(patch: Partial<AppearanceSettings>): Promise<boolean>
   setPageSetup(patch: Partial<PageSetup>): Promise<boolean>
   setSectionSelection(
     moduleKind: InfoModuleKind,
     customModuleId: CustomModuleDefinition['id'] | null,
     entryIds: readonly InfoEntryId[],
+    syncFromLibrary?: boolean,
   ): Promise<boolean>
   setSectionOrder(orderedSectionIds: readonly ResumeSectionId[]): Promise<boolean>
   setSectionDisplay(
@@ -356,19 +358,15 @@ function entryUpdatesOf(
   resume: Resume,
   entries: readonly InfoEntry[],
 ): ReadonlySet<string> {
-  const referenced = new Set<string>()
-  for (const section of resume.document.sections) {
-    for (const entryId of section.entryIds) referenced.add(entryId)
-  }
-  for (const override of resume.document.overrides) {
-    if (override.target.kind === 'entry') referenced.add(override.target.entryId)
-  }
-  const resumeTime = new Date(resume.updatedAt).getTime()
   const updated = new Set<string>()
-  if (Number.isNaN(resumeTime)) return updated
-  for (const entry of entries) {
-    if (!referenced.has(entry.id)) continue
-    if (new Date(entry.updatedAt).getTime() > resumeTime) updated.add(entry.id)
+  if (resume.status === 'frozen') return updated
+  const live = new Map(entries.map((entry) => [entry.id, entry]))
+  for (const section of resume.document.sections) {
+    for (const captured of section.entrySnapshots ?? []) {
+      const entry = live.get(captured.id)
+      if (entry && (entry.title !== captured.title ||
+          JSON.stringify(entry.fields) !== JSON.stringify(captured.fields))) updated.add(entry.id)
+    }
   }
   return updated
 }
@@ -811,11 +809,11 @@ export const useResumeStore = create<ResumeStudioState>((set, get) => {
       }
     },
 
-    setTemplate(templateId) {
+    setTemplate(templateId, useTemplateAccent = false) {
       return run(async () => {
-        const { services, selectedId } = get()
-        if (services === null || selectedId === null) return
-        await services.resume.setTemplate({ resumeId: selectedId, templateId })
+        const { services, selectedId, resume } = get()
+        if (services === null || selectedId === null || resume?.id !== selectedId) return
+        await services.resume.setTemplate({ resumeId: selectedId, templateId, useTemplateAccent, expectedRevision: resume.currentRevision })
       })
     },
 
@@ -835,7 +833,7 @@ export const useResumeStore = create<ResumeStudioState>((set, get) => {
       })
     },
 
-    setSectionSelection(moduleKind, customModuleId, entryIds) {
+    setSectionSelection(moduleKind, customModuleId, entryIds, syncFromLibrary) {
       return run(async () => {
         const { services, selectedId } = get()
         if (services === null || selectedId === null) return
@@ -844,6 +842,7 @@ export const useResumeStore = create<ResumeStudioState>((set, get) => {
           moduleKind,
           customModuleId,
           entryIds,
+          syncFromLibrary,
         })
       })
     },
@@ -924,7 +923,8 @@ export const useResumeStore = create<ResumeStudioState>((set, get) => {
       return run(async () => {
         const { services, selectedId } = get()
         if (services === null || selectedId === null) return
-        await services.resume.freezeResume(selectedId)
+        const result = await services.resume.freezeResume(selectedId)
+        if (result.archiveFailed) showToast('danger', '已定稿，但独立归档失败。请在版本历史中重新保存版本。')
       })
     },
 

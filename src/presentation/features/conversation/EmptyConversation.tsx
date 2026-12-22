@@ -7,8 +7,8 @@
  * Constraints:
  * - Every quick action does what it says. The job-description action opens a
  *   dialog for pasted text or screenshots and sends what the user provides as
- *   the first user turn; the sample action imports the sample library; the last
- *   one switches to the information panel.
+ *   the first user turn. The other actions open the information or editing
+ *   panel. Importing the sample library is a separate explicit action.
  * - The screenshot path is for a model that reads images: the model picker's
  *   answer is read before sending, and the confirmation is blocked with the
  *   reason instead of letting a turn start that must fail.
@@ -18,7 +18,9 @@ import { useRef, useState } from 'react'
 import { useApplicationRebuild, useServices } from '../../app/ApplicationServicesProvider'
 import { Button } from '../../app/components/Button'
 import { Dialog } from '../../app/components/Dialog'
-import { Notice } from '../../app/components/Notice'
+import { Icon } from '../../app/components/Icon'
+import { isConfiguredProvider } from '../../app/providerStatus'
+import { requestInfoPanelClose } from '../info/panelBridge'
 import { TextAreaField } from '../../app/components/TextAreaField'
 import { messageOf } from '../../app/settings/settingsErrors'
 import { useSettingsStore } from '../../app/stores/settingsStore'
@@ -100,7 +102,6 @@ export function EmptyConversation() {
   const [files, setFiles] = useState<readonly File[]>([])
   const [fileError, setFileError] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
-  const missingModel = providerStatus === 'ready' && providers.length === 0
   const services = useServices()
   const rebuild = useApplicationRebuild()
   const sampleDataSeeded = useSettingsStore((state) => state.settings.sampleDataSeeded)
@@ -110,6 +111,7 @@ export function EmptyConversation() {
   const activeProvider =
     providers.find((entry) => entry.config.id === activeProviderId) ?? null
   const modelRefusesImages = activeProvider !== null && !activeProvider.supportsImages
+  const missingModel = providerStatus === 'ready' && !isConfiguredProvider(activeProvider)
 
   const addFiles = (incoming: readonly File[]): void => {
     const planned = planJobScreenshotFiles(files, incoming)
@@ -169,29 +171,23 @@ export function EmptyConversation() {
     {
       icon: 'clipboard',
       title: '粘贴岗位描述',
-      description: '粘贴招聘要求，或上传岗位截图，让助手按岗位整理简历。',
+      description: '用文字或截图说明岗位要求',
       onClick: () => {
         clearAttachmentError()
         setPasting(true)
       },
     },
-    ...(sampleDataSeeded
-      ? []
-      : [
-          {
-            icon: 'sparkles' as const,
-            title: '导入示例数据',
-            description: '填入一位虚构候选人的完整资料，先看看完整效果。',
-            onClick: () => {
-              void seed()
-            },
-          },
-        ]),
     {
       icon: 'pencil',
       title: '完善我的信息',
-      description: '在右侧信息面板补充经历，助手只会使用你写下的内容。',
+      description: '整理教育、工作和项目经历',
       onClick: () => setRightPanel('info'),
+    },
+    {
+      icon: 'quote',
+      title: '打开简历创作',
+      description: '组合内容、排版并导出',
+      onClick: () => requestInfoPanelClose(() => setRightPanel('resume')),
     },
   ]
 
@@ -201,28 +197,23 @@ export function EmptyConversation() {
   return (
     <div className="conversation-empty">
       <div className="welcome">
-        <span className="welcome-mark" aria-hidden="true">
-          R
-        </span>
-        <p className="welcome-eyebrow">简历助手</p>
-        <h2 className="welcome-title">从一段对话开始</h2>
-        <p className="welcome-lead">
-          告诉助手目标岗位，它会从你的简历信息中挑选合适的经历，组装成一份针对这份工作的简历。
-          你也可以直接让它改写某段经历，或检查简历是否遗漏了关键信息。
-        </p>
-        {missingModel ? (
-          <Notice
-            tone="warning"
-            title="还没有可用的模型服务"
-            actions={
-              <Button size="small" variant="secondary" onClick={() => openSettings('model')}>
-                去配置
-              </Button>
-            }
-          >
-            <p>助手通过模型服务生成回答。配置地址、模型名称与 API Key 后即可开始对话。</p>
-          </Notice>
-        ) : null}
+        <div className="welcome-intro">
+          <svg className="welcome-pages" viewBox="0 0 98 78" fill="none" aria-hidden="true">
+            <g transform="rotate(-13 39 43)">
+              <rect x="16" y="11" width="46" height="59" rx="6" fill="var(--surface-raised)" stroke="var(--border-default)" />
+              <path d="M25 25h21M25 33h21M25 41h21M25 49h15" stroke="var(--border-strong)" strokeWidth="2" strokeLinecap="round" />
+            </g>
+            <g transform="rotate(8 60 39)">
+              <rect x="35" y="7" width="46" height="60" rx="6" fill="var(--accent-fill)" />
+              <circle cx="48" cy="22" r="5" fill="var(--text-on-accent)" />
+              <path d="M59 20h13M59 25h8M44 37h28M44 44h28M44 51h17" stroke="var(--text-on-accent)" strokeWidth="2.6" strokeLinecap="round" />
+            </g>
+          </svg>
+          <div>
+            <h2 className="welcome-title">从一段对话开始</h2>
+            <p className="welcome-lead">告诉助手你想投的岗位，一起挑选经历、改写简历。</p>
+          </div>
+        </div>
         <div className="quick-actions">
           {quickActions.map((action) => (
             <button
@@ -241,9 +232,26 @@ export function EmptyConversation() {
             </button>
           ))}
         </div>
-        <p className="welcome-footnote">
-          对话保存在本机。助手不会编造你没有提供的经历与数字，随时可以停止生成或撤销它的修改。
-        </p>
+        {missingModel ? (
+          <div className="welcome-provider">
+            <Icon name="plug" size={18} />
+            <div>
+              <p>还没有可用的模型服务</p>
+              <span>连接模型后即可对话，也可以先手动编辑。</span>
+            </div>
+            <Button size="small" variant="secondary" onClick={() => openSettings('model')}>
+              去配置
+            </Button>
+          </div>
+        ) : null}
+        <div className="welcome-footnote">
+          <span>对话保存在本机，发送的内容会交给所选模型处理。</span>
+          {!sampleDataSeeded ? (
+            <button type="button" disabled={seeding} onClick={() => { void seed() }}>
+              {seeding ? '正在导入…' : '导入示例数据'}
+            </button>
+          ) : null}
+        </div>
       </div>
 
       <Dialog

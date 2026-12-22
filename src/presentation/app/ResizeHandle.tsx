@@ -54,7 +54,7 @@ export function ResizeHandle({ width, minimum, maximum, onCommit }: ResizeHandle
     drag.current = null
     state.shell?.removeAttribute('data-resizing')
     if (commit && state.current !== width) onCommit(state.current)
-    else state.shell?.style.removeProperty('--panel-right-width')
+    else state.shell?.style.setProperty('--panel-right-width', `${width}px`)
   }
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>): void => {
@@ -123,7 +123,8 @@ export function ResizeHandle({ width, minimum, maximum, onCommit }: ResizeHandle
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={() => finish(false)}
-      onDoubleClick={() => onCommit(clampPanelWidth(PANEL_WIDTH_DEFAULT, maximum))}
+      onLostPointerCapture={() => finish(false)}
+      onDoubleClick={() => onCommit(clamp(PANEL_WIDTH_DEFAULT))}
       onKeyDown={onKeyDown}
     >
       <span className="resize-handle-line" aria-hidden="true" />

@@ -23,6 +23,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, RefObject } from 'react'
 import { Button } from '../../app/components/Button'
+import { isConfiguredProvider } from '../../app/providerStatus'
+import { ContextBar } from '../workspace/ContextBar'
 import { ComposerAttachments } from './attachments/ComposerAttachments'
 import { IMAGE_INPUT_ACCEPT, useImageIntake } from './attachments/useImageIntake'
 import { ContextChip } from './ContextChip'
@@ -93,8 +95,8 @@ export function Composer({ inputRef }: ComposerProps) {
     (text.trim() !== '' || attachments.length > 0) &&
     !busy &&
     attachmentIngesting === 0 &&
-    !modelRefusesImages
-  const missingModel = providerStatus === 'ready' && providers.length === 0
+    (attachments.length === 0 || !modelRefusesImages)
+  const missingModel = providerStatus === 'ready' && !isConfiguredProvider(activeProvider)
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
     if (event.key !== 'Enter' || event.shiftKey) return
@@ -114,6 +116,7 @@ export function Composer({ inputRef }: ComposerProps) {
       onDragLeave={imageIntake.onDragLeave}
       onDrop={imageIntake.onDrop}
     >
+      <ContextBar />
       <div
         ref={composerRef}
         className="composer"
@@ -150,11 +153,11 @@ export function Composer({ inputRef }: ComposerProps) {
             aria-label="输入消息"
             aria-describedby="composer-hint"
             placeholder={
-              missingModel
-                ? '先配置模型服务，再开始对话…'
-                : attachments.length > 0
-                  ? '可以补充一句说明，例如「针对这个岗位做简历」…'
-                  : '描述目标岗位，或直接问助手任何关于简历的问题…'
+              attachments.length > 0
+                ? '想让助手怎样使用这些图片？'
+                : missingModel
+                  ? '先写下想法，配置模型服务后再发送…'
+                  : '描述目标岗位，或粘贴一段想润色的经历…'
             }
             onChange={(event) => setComposerText(event.target.value)}
             onKeyDown={onKeyDown}
@@ -173,6 +176,7 @@ export function Composer({ inputRef }: ComposerProps) {
               type="button"
               className="composer-attachment-trigger"
               aria-label="添加图片"
+              title="添加图片，也可粘贴或拖入"
               disabled={busy}
               onClick={imageIntake.openPicker}
             >

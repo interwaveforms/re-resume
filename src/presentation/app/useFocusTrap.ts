@@ -60,7 +60,7 @@ export function useFocusTrap<T extends HTMLElement>(
 
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') {
-        if (!escapeEnabledRef.current) return
+        if (event.isComposing || event.defaultPrevented || !escapeEnabledRef.current) return
         event.preventDefault()
         escapeRef.current?.()
         return

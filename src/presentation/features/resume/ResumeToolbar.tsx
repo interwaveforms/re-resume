@@ -23,6 +23,9 @@ import { Button } from '../../app/components/Button'
 import { Dialog } from '../../app/components/Dialog'
 import { showToast } from '../../app/stores/toastStore'
 import { ExportResumeDialog } from './ExportResumeDialog'
+import { EditionHistoryAction } from './EditionHistoryAction'
+import type { ExportFormat } from '../../../domain/resume/ports/EditionStore'
+import { useServices } from '../../app/ApplicationServicesProvider'
 import { ResumeIcon } from './resumeIcons'
 import { formatUpdatedAt, resumeStatusLabel } from './resumeFormat'
 import { useResumeStore } from './resumeStore'
@@ -103,6 +106,7 @@ function freezeDescription(resume: Resume): string {
 }
 
 function FreezeAction({ resume, busy }: { readonly resume: Resume; readonly busy: boolean }) {
+  const hasHistory = useServices().resume.history !== undefined
   const freeze = useResumeStore((state) => state.freeze)
   const duplicateResume = useResumeStore((state) => state.duplicateResume)
   const [freezeOpen, setFreezeOpen] = useState(false)
@@ -126,8 +130,9 @@ function FreezeAction({ resume, busy }: { readonly resume: Resume; readonly busy
         </>
       ) : (
         <Button
-          variant="secondary"
+          variant={hasHistory ? 'ghost' : 'secondary'}
           size="small"
+          title="定稿将锁定这份简历"
           disabled={busy || resume.status !== 'draft'}
           onClick={() => setFreezeOpen(true)}
         >
@@ -159,7 +164,8 @@ export interface ResumeToolbarProps {
 export function ResumeToolbar({ onAddToConversation }: ResumeToolbarProps = {}) {
   const resume = useResumeStore((state) => state.resume)
   const committing = useResumeStore((state) => state.committing)
-  const [exportOpen, setExportOpen] = useState(false)
+  const services = useServices()
+  const [format, setFormat] = useState<ExportFormat | null>(null)
   if (resume === null) return null
   return (
     <div className="studio-revision-bar">
@@ -174,18 +180,19 @@ export function ResumeToolbar({ onAddToConversation }: ResumeToolbarProps = {}) 
             加入对话
           </Button>
         )}
+        <EditionHistoryAction key={resume.currentRevision} resume={resume} busy={committing} />
         <FreezeAction resume={resume} busy={committing} />
-        <Button
-          variant="primary"
-          size="small"
-          disabled={committing}
-          onClick={() => setExportOpen(true)}
-        >
+        {services.export.exportDocx && (
+          <Button variant="secondary" size="small" disabled={committing} onClick={() => setFormat('docx')}>
+            导出 DOCX
+          </Button>
+        )}
+        <Button variant="primary" size="small" disabled={committing} onClick={() => setFormat('pdf')}>
           导出 PDF
         </Button>
       </div>
-      {exportOpen ? (
-        <ExportResumeDialog resume={resume} open onClose={() => setExportOpen(false)} />
+      {format ? (
+        <ExportResumeDialog key={`${resume.currentRevision}-${resume.status}`} resume={resume} format={format} open onClose={() => setFormat(null)} />
       ) : null}
 
     </div>

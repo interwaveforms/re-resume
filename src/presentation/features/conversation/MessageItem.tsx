@@ -12,6 +12,7 @@
  */
 
 import { memo } from 'react'
+import { ResumeMark } from '../../app/components/Icon'
 import { Tooltip } from '../../app/components/Tooltip'
 import { showToast } from '../../app/stores/toastStore'
 import type { Attachment } from '../../../domain/conversation/Attachment'
@@ -174,7 +175,7 @@ function AssistantMessage({
       data-message-id={message.id}
     >
       <div className="message-role" aria-hidden="true">
-        <span className="message-avatar">R</span>
+        <ResumeMark size={26} />
       </div>
       <div className="message-main">
         {streaming ? (
