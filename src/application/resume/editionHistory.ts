@@ -9,6 +9,7 @@ import type { EditionSnapshot, EditionStore, EditionSummary } from '../../domain
 import { normalizeResumeTitle } from '../../domain/resume/Resume'
 import type { Resume } from '../../domain/resume/Resume'
 import { validateResumeDocument } from '../../domain/resume/DocumentState'
+import type { ResumeDocumentState } from '../../domain/resume/DocumentState'
 import type { ResumeId, RevisionId } from '../../domain/shared/branded-id'
 import type { Revision } from '../../domain/resume/Revision'
 import { commitResumeChange } from './commitResumeChange'
@@ -61,15 +62,34 @@ export function createEditionHistory(
     async restoreDraft(id) {
       const source = await read(id)
       validateResumeDocument(source.document)
+      requirePinnedEdition(source.document)
       return draftFromDocument(deps, source)
     },
     async restoreRevision(id, resumeId, expectedRevision) {
       const source = await read(id, resumeId)
+      requirePinnedEdition(source.document)
       return commitResumeChange(deps, resumeId, {
         ...changeMeta('从版本历史恢复'),
         next: () => source.document,
       }, expectedRevision)
     },
     setDelivered: (id, delivered) => store.setDelivered(id, delivered ? deps.clock.now() : null),
+  }
+}
+
+/**
+ * Legacy frozen snapshots predate captured entry values. Their stored render
+ * can be previewed, but rebuilding a draft would resolve current library rows
+ * and silently substitute different content.
+ */
+function requirePinnedEdition(document: ResumeDocumentState): void {
+  const pinned = new Set(
+    document.sections.flatMap((section) => section.entrySnapshots?.map((entry) => entry.id) ?? []),
+  )
+  const complete = document.sections.every((section) =>
+    section.entryIds.every((id) => pinned.has(id)) &&
+    (section.customModuleId === null || section.moduleSnapshot !== undefined))
+  if (!complete) {
+    throw new Error('这个历史版本来自旧版定稿，未保存条目的内容快照，无法恢复；仍可查看其内容。')
   }
 }

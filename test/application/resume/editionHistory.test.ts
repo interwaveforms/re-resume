@@ -11,12 +11,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createResume } from '../../../src/application/resume/createResume'
 import { createEditionHistory } from '../../../src/application/resume/editionHistory'
 import { freezeResume } from '../../../src/application/resume/freezeResume'
+import { materializeDocument } from '../../../src/application/resume/materializeDocument'
 import { readMaterializedDocument } from '../../../src/application/resume/readMaterializedDocument'
+import { materializeInputOf } from '../../../src/application/resume/resumeSource'
 import { setSectionSelection } from '../../../src/application/resume/setSectionSelection'
 import { undoResumeChange } from '../../../src/application/resume/undoResumeChange'
 import { writeSummaryOverride } from '../../../src/application/resume/writeSummaryOverride'
 import { createExportService } from '../../../src/bootstrap/wiring/export'
-import { asInfoEntryId } from '../../../src/domain/shared/branded-id'
+import { asInfoEntryId, asSnapshotId } from '../../../src/domain/shared/branded-id'
 import { SqliteEditionStore } from '../../../src/infrastructure/persistence/resume/SqliteEditionStore'
 import { SqliteResumeRepository } from '../../../src/infrastructure/persistence/resume/SqliteResumeRepository'
 import { InMemoryFileStore } from '../../../src/infrastructure/preview/InMemoryFileStore'
@@ -120,6 +122,40 @@ describe('resume editions', () => {
     const restored = await history.restoreDraft(edition.id)
     expect((await deps.resumes.findById(restored.resumeId))?.status).toBe('draft')
     expect(await text(restored.resumeId)).toContain('TypeScript')
+  })
+
+  it('refuses to restore a legacy frozen snapshot that has no captured entry values', async () => {
+    const { deps, history, text, resumeId } = await setup()
+    const before = await text()
+    const resume = await deps.resumes.findById(resumeId)
+    if (!resume) throw new Error('Missing fixture resume.')
+    const first = await materializeInputOf(deps, resume)
+    const legacyState = {
+      ...first.resume.document,
+      sections: first.resume.document.sections.map((section) => {
+        const {
+          entrySnapshots: _entrySnapshots,
+          moduleSnapshot: _moduleSnapshot,
+          ...legacy
+        } = section
+        return legacy
+      }),
+    }
+    await deps.resumes.appendSnapshot({
+      id: asSnapshotId(deps.ids.next()),
+      resumeId,
+      seq: 1,
+      frozenState: legacyState,
+      materialized: materializeDocument(first),
+      createdAt: deps.clock.now(),
+    }, resume.currentRevision)
+    await history.saveVersion(resumeId, '旧定稿')
+    const version = (await history.list(resumeId)).find((row) => row.label === '旧定稿')
+    if (!version) throw new Error('Missing legacy version.')
+    const archived = await history.read(version.id)
+    expect(archived.materialized.blocks.length).toBeGreaterThan(0)
+    await expect(history.restoreDraft(version.id)).rejects.toThrow(/旧版定稿/u)
+    expect(await text()).toBe(before)
   })
 
   it('archives each successful event, shares identical PDF bytes and never re-renders a retrieved original', async () => {
