@@ -11,7 +11,12 @@ import { scopeEntries } from '../../../src/application/workspace/scopeLibrary'
 import { createPreviewConversationState } from '../../../src/bootstrap/previewConversation'
 import { scopeChat, scopeResumes } from '../../../src/bootstrap/wiring/workspaceScope'
 import { ReviewDesk, compareReview } from '../../../src/application/workspace/review'
-import { asAgentRunId, asJobPostingId } from '../../../src/domain/shared/branded-id'
+import {
+  asAgentRunId,
+  asChangeRecordId,
+  asJobPostingId,
+} from '../../../src/domain/shared/branded-id'
+import type { ChangeRecord } from '../../../src/domain/changes/ChangeRecord'
 import { maskContact } from '../../../src/application/workspace/agentAccess'
 import { evidence } from '../../../src/application/workspace/match'
 import { createWorkspaceService } from '../../../src/bootstrap/wiring/workspace'
@@ -83,6 +88,40 @@ describe('profile and workspace permissions', () => {
     })
     expect(await scopeEntries(state.entries, session, true).listAll()).toHaveLength(0)
     expect(maskContact('邮箱 a@example.org 电话 13800000000')).toBe('邮箱 [邮箱] 电话 [手机]')
+  })
+  it('keeps shared library entries readable but immutable from another workspace', async () => {
+    const state = createPreviewConversationState()
+    const session = new WorkspaceSession(new MemoryStudioStore(), state.ids, {
+      ...directory(),
+      active: 'second',
+    })
+    const scoped = scopeEntries(state.entries, session)
+    const shared = (await scoped.listAll())[0]
+    if (!shared) throw new Error('Missing shared fixture entry.')
+    const change: ChangeRecord = {
+      id: asChangeRecordId('shared-entry-change'),
+      scope: 'library',
+      entity: 'infoEntry',
+      entityId: shared.id,
+      op: 'infoEntry.update',
+      beforeJson: null,
+      afterJson: null,
+      origin: 'user',
+      runId: null,
+      conversationId: null,
+      label: '修改共享资料',
+      undoneAt: null,
+      createdAt: state.clock.now(),
+    }
+    const mutation = /不能在当前空间操作其他空间的内容/u
+    await expect(scoped.update({ ...shared, title: '不应写入的标题' }, change)).rejects.toThrow(mutation)
+    await expect(scoped.delete(shared.id, change)).rejects.toThrow(mutation)
+    await expect(
+      scoped.reorder(shared.moduleKind, shared.customModuleId, [shared.id], change),
+    ).rejects.toThrow(mutation)
+    const unchanged = await state.entries.findById(shared.id)
+    expect(unchanged?.title).toBe(shared.title)
+    expect(unchanged?.sortOrder).toBe(shared.sortOrder)
   })
   it('keeps job input local, lists independent source statements and does not turn absent evidence into a score', async () => {
     const state = createPreviewConversationState()

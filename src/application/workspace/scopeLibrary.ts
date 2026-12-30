@@ -1,7 +1,8 @@
 /**
  * @file scopeLibrary
  * @description Apply profile grants before data reaches a view or language model.
- * Hidden rows retain their sort slots in the shared legacy ordering index.
+ * Grants allow reading another workspace's entries; every mutation still needs
+ * ownership. Hidden rows retain their sort slots in the shared ordering index.
  */
 import { spaceOf } from '../../domain/workspace/Workspace'
 import type { WorkspaceSession } from './directory'
@@ -40,6 +41,7 @@ export function scopeEntries(
     const entry = await repo.findById(id)
     if (!entry || !visible(entry) || (model && entry.moduleKind === 'personal'))
       throw new Error('请在信息库中手动修改这条资料。')
+    session.require(entry.id)
   }
   return {
     findById: async (id) => {
@@ -69,6 +71,7 @@ export function scopeEntries(
     reorder: async (kind, custom, ids, change) => {
       const rows = await repo.listByModule(kind, custom)
       const allowed = new Set(rows.filter(visible).map((x) => x.id))
+      for (const id of ids) session.require(id)
       return repo.reorder(
         kind,
         custom,
