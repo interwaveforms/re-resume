@@ -171,8 +171,8 @@ describe('cleanupOrphanAttachments', () => {
 })
 
 describe('credentials and the data operations', () => {
-  it('forgets the credential of every provider a restore brings back', async () => {
-    const secrets = new InMemorySecretStore([['provider:p1', 'old-key']])
+  it('forgets the legacy credential of every restored provider', async () => {
+    const secrets = new InMemorySecretStore([['provider:p1', 'legacy-key']])
     const target = new InMemoryBackupStore()
     const document = backupDocument(tablesWithRows({ provider_config: [{
   id: 'p1',
@@ -190,6 +190,57 @@ describe('credentials and the data operations', () => {
     await importBackup({ backup: target, files: new TestFileStore(), secrets }, document)
 
     await expect(secrets.load('provider:p1')).resolves.toBeNull()
+    expect(target.tables.provider_config?.[0]?.secret_ref).toBe('session:provider:p1')
+  })
+
+  it('forgets the protected credential referenced by a restored provider', async () => {
+    const secrets = new InMemorySecretStore([['protected:provider:p1', 'protected-key']])
+    const target = new InMemoryBackupStore()
+    const document = backupDocument(tablesWithRows({ provider_config: [{
+      id: 'p1',
+      name: 'Gateway',
+      kind: 'openai-compatible',
+      base_url: 'https://api.example.com/v1',
+      model_id: 'model-1',
+      secret_ref: 'protected:provider:p1',
+      supports_images: null,
+      is_active: 1,
+      created_at: TEST_TIMESTAMP,
+      updated_at: TEST_TIMESTAMP,
+    }] }))
+
+    await importBackup({ backup: target, files: new TestFileStore(), secrets }, document)
+
+    await expect(secrets.load('protected:provider:p1')).resolves.toBeNull()
+  })
+
+  it('forgets stored session and protected credentials for a provider id the restore reuses', async () => {
+    const secrets = new InMemorySecretStore([
+      ['session:provider:p1', 'session-key'],
+      ['protected:provider:p1', 'stored-key'],
+    ])
+    const target = new InMemoryBackupStore()
+    target.listProviderSecretRefs = async () => [
+      'session:provider:p1',
+      'protected:provider:p1',
+    ]
+    const document = backupDocument(tablesWithRows({ provider_config: [{
+      id: 'p1',
+      name: 'Gateway',
+      kind: 'openai-compatible',
+      base_url: 'https://api.example.com/v1',
+      model_id: 'model-1',
+      secret_ref: 'provider:p1',
+      supports_images: null,
+      is_active: 1,
+      created_at: TEST_TIMESTAMP,
+      updated_at: TEST_TIMESTAMP,
+    }] }))
+
+    await importBackup({ backup: target, files: new TestFileStore(), secrets }, document)
+
+    await expect(secrets.load('session:provider:p1')).resolves.toBeNull()
+    await expect(secrets.load('protected:provider:p1')).resolves.toBeNull()
   })
 
   it('forgets provider credentials when clearing all data', async () => {

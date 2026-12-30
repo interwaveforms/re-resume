@@ -11,7 +11,8 @@
  * - Replace the whole database content in one transaction
  * - Leave no credential behind for a provider row the backup restores: the
  *   document never contains keys, and an old secret under a reused identifier
- *   would otherwise silently become the restored service's key
+ *   would otherwise silently become the restored service's key. This includes
+ *   legacy, session and protected references for every restored provider id.
  *
  * Constraints:
  * - Nothing is written when validation fails; the current data is untouched.
@@ -46,14 +47,23 @@ export async function importBackup(
     await deps.files.write(String(attachment.row.storage_name), bytes)
   }
   // Imported references must never select a credential from this installation.
-  const providers = (document.tables.provider_config ?? []).map((row) => ({
+  const storedRefs = await deps.backup.listProviderSecretRefs()
+  const sourceRows = document.tables.provider_config ?? []
+  const providers = sourceRows.map((row) => ({
     ...row, secret_ref: providerSecretRef(String(row.id), 'session'),
   }))
   for (const row of providers) await deps.secrets.remove(row.secret_ref)
   await deps.backup.replaceAll({ ...document.tables, provider_config: providers })
-  for (const provider of document.tables.provider_config ?? []) {
-    const legacy = providerSecretRef(String(provider.id))
-    if (legacy === provider.secret_ref) await deps.secrets.remove(legacy)
+  const restoredIds = new Set(sourceRows.map((row) => String(row.id)))
+  const sourceRefs = new Set(sourceRows.map((row) => String(row.secret_ref)))
+  for (const providerId of restoredIds) {
+    for (const ref of [
+      providerSecretRef(providerId),
+      providerSecretRef(providerId, 'session'),
+      providerSecretRef(providerId, 'protected'),
+    ]) {
+      if (sourceRefs.has(ref) || storedRefs.includes(ref)) await deps.secrets.remove(ref)
+    }
   }
   return summarizeBackupDocument(document)
 }
