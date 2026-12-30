@@ -12,7 +12,7 @@
  * - The change goes through `commitResumeChange`, so switching back is one undo.
  */
 
-import type { ResumeId, TemplateId } from '../../domain/shared/branded-id'
+import type { ResumeId, RevisionId, TemplateId } from '../../domain/shared/branded-id'
 import type { Revision } from '../../domain/resume/Revision'
 import type { ResumeDocumentState } from '../../domain/resume/DocumentState'
 import { getTemplate, SIDEBAR_MODULE_KINDS } from '../../domain/resume/Template'
@@ -26,6 +26,11 @@ import { commitResumeChange } from './commitResumeChange'
 export interface SetTemplateInput extends ChangeProvenance {
   readonly resumeId: ResumeId
   readonly templateId: TemplateId
+  /** Apply a complete style in one revision, never an intermediate template. */
+  readonly preset?: Pick<ResumeDocumentState, 'appearance' | 'pageSetup'>
+  readonly expectedRevision?: RevisionId
+  /** The visual gallery can opt into the displayed template palette. */
+  readonly useTemplateAccent?: boolean
 }
 
 export interface SetTemplateOutput {
@@ -39,25 +44,31 @@ export async function setTemplate(
   const template = requireTemplate(input.templateId)
   await loadResume(deps.resumes, input.resumeId)
   const revision = await commitResumeChange(deps, input.resumeId, {
-    ...changeMeta('切换模板', input),
-    next: (state) => applyTemplate(state, template),
-  })
+    ...changeMeta(input.preset ? '应用样式预设' : '切换模板', input),
+    next: (state) => {
+      const next = applyTemplate(state, template, input.preset)
+      return input.useTemplateAccent && !input.preset
+        ? { ...next, appearance: template.defaults.appearance }
+        : next
+    },
+  }, input.expectedRevision)
   return { revision }
 }
 
-/** Applies the template defaults while preserving the user's explicit choices. */
+/** A preset replaces only style fields; section assignment uses the final page. */
 export function applyTemplate(
   state: ResumeDocumentState,
   template: TemplateDefinition,
+  preset?: SetTemplateInput['preset'],
 ): ResumeDocumentState {
-  const appearance = {
+  const appearance = preset?.appearance ?? {
     ...template.defaults.appearance,
     accentColor: state.appearance.accentColor,
   }
   const columns = template.supports.columns.includes(template.defaults.pageSetup.columns)
     ? template.defaults.pageSetup.columns
     : (template.supports.columns[0] ?? 1)
-  const pageSetup = {
+  const pageSetup = preset?.pageSetup ?? {
     ...template.defaults.pageSetup,
     paper: state.pageSetup.paper,
     showPageNumber: state.pageSetup.showPageNumber,

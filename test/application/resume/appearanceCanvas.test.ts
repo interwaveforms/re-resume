@@ -56,6 +56,22 @@ describe('setTemplate', () => {
     expect(result.revision.label).toBe('切换模板')
   })
 
+  it('applies the palette shown by the gallery without losing existing content', async () => {
+    const store = new TestResumeStore(aResume({ document: aTwoColumnDocument() }))
+    const before = store.resume.document
+    const result = await setTemplate({ resumes: store.repository }, {
+      resumeId: store.resumeId,
+      templateId: asTemplateId('masthead'),
+      useTemplateAccent: true,
+    })
+    expect(result.revision.state.appearance.accentColor).toBe('rose')
+    expect(result.revision.state.sections.map((s) => s.entryIds)).toEqual(before.sections.map((s) => s.entryIds))
+    expect(result.revision.state.canvas).toEqual(before.canvas)
+    expect(result.revision.state.overrides).toEqual(before.overrides)
+    expect(result.revision.state.pageSetup.paper).toBe(before.pageSetup.paper)
+    expect(result.revision.state.pageSetup.showPageNumber).toBe(before.pageSetup.showPageNumber)
+  })
+
   it('clamps the sections back to one column on the single-column template', async () => {
     const store = new TestResumeStore(aResume({ document: aTwoColumnDocument() }))
     await setTemplate({ resumes: store.repository }, {
@@ -67,6 +83,38 @@ describe('setTemplate', () => {
     for (const section of resume?.document.sections ?? []) {
       expect(section.column).toBe(1)
     }
+  })
+
+  it('applies a named style in one revision while retaining the target content', async () => {
+    const store = new TestResumeStore()
+    const before = store.resume
+    const { templateId, pageSetup, appearance } = aTwoColumnDocument()
+    const preset = {
+      appearance: { ...appearance, fontScale: 1.15 },
+      pageSetup: { ...pageSetup, marginLeft: 52, showPageNumber: true },
+    }
+    const input = { resumeId: store.resumeId, templateId, preset, expectedRevision: before.currentRevision }
+    const result = await setTemplate({ resumes: store.repository }, input)
+    const saved = await store.repository.findById(store.resumeId)
+    expect(result.revision.label).toBe('应用样式预设')
+    expect(saved?.document).toMatchObject({ templateId, ...preset })
+    expect(saved?.document.sections.map(({ id }) => id)).toEqual(before.document.sections.map(({ id }) => id))
+    expect(saved?.document.overrides).toEqual(before.document.overrides)
+    expect(saved?.document.canvas).toEqual(before.document.canvas)
+    expect(saved?.document.sections.find((section) => section.moduleKind === 'project')?.column).toBe(2)
+    await expect(setTemplate({ resumes: store.repository }, input)).rejects.toMatchObject({ code: 'revisionMismatch' })
+    expect(await store.repository.listRevisions(store.resumeId)).toHaveLength(2)
+  })
+
+  it('refuses incompatible preset columns without persisting template or appearance', async () => {
+    const store = new TestResumeStore()
+    const original = store.resume.document
+    const { templateId, appearance } = aTwoColumnDocument()
+    await expect(setTemplate({ resumes: store.repository }, {
+      resumeId: store.resumeId, templateId, preset: { appearance, pageSetup: original.pageSetup },
+    })).rejects.toMatchObject({ code: 'invalidPageSetup' })
+    expect((await store.repository.findById(store.resumeId))?.document).toEqual(original)
+    expect(await store.repository.listRevisions(store.resumeId)).toHaveLength(1)
   })
 
   it('refuses an unknown template', async () => {

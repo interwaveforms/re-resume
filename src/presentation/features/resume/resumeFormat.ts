@@ -12,6 +12,7 @@
  */
 
 import type { AccentColor, HeadingStyle } from '../../../domain/resume/AppearanceSettings'
+import { ACCENT_HEX } from '../../../domain/resume/Decoration'
 import type { CustomModuleId } from '../../../domain/shared/branded-id'
 import type { InfoModuleKind } from '../../../domain/info/InfoModuleKind'
 import { MODULE_DESCRIPTORS, moduleDescriptor } from '../../../domain/info/InfoModuleKind'
@@ -35,16 +36,16 @@ export interface AccentSwatch {
 }
 
 export const ACCENT_SWATCHES: readonly AccentSwatch[] = [
-  { id: 'ink', label: '墨黑', hex: '#1f2328' },
-  { id: 'blue', label: '靛蓝', hex: '#2563eb' },
-  { id: 'teal', label: '青绿', hex: '#0d9488' },
-  { id: 'green', label: '苔绿', hex: '#16a34a' },
-  { id: 'amber', label: '琥珀', hex: '#d97706' },
-  { id: 'rose', label: '绯红', hex: '#e11d48' },
+  { id: 'ink', label: '墨黑', hex: ACCENT_HEX.ink },
+  { id: 'blue', label: '靛蓝', hex: ACCENT_HEX.blue },
+  { id: 'teal', label: '青绿', hex: ACCENT_HEX.teal },
+  { id: 'green', label: '苔绿', hex: ACCENT_HEX.green },
+  { id: 'amber', label: '琥珀', hex: ACCENT_HEX.amber },
+  { id: 'rose', label: '绯红', hex: ACCENT_HEX.rose },
 ]
 
 export function accentHex(color: AccentColor): string {
-  return ACCENT_SWATCHES.find((swatch) => swatch.id === color)?.hex ?? '#1f2328'
+  return ACCENT_HEX[color] ?? ACCENT_HEX.ink
 }
 
 export const HEADING_STYLE_LABELS: Readonly<Record<HeadingStyle, string>> = {

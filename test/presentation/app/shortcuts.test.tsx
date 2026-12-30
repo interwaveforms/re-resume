@@ -78,6 +78,13 @@ describe('shortcutForEvent', () => {
     }
   })
 
+  it('leaves a select-only combobox alone without suppressing shortcuts on other buttons', () => {
+    const target = document.createElement('button')
+    expect(shortcutForEvent(keyEvent({ target }))).toEqual({ kind: 'newConversation' })
+    target.setAttribute('role', 'combobox')
+    expect(shortcutForEvent(keyEvent({ target }))).toBeNull()
+  })
+
   it('claims nothing without the primary modifier or with Alt held', () => {
     expect(shortcutForEvent(keyEvent({ ctrlKey: false }))).toBeNull()
     expect(shortcutForEvent(keyEvent({ altKey: true }))).toBeNull()

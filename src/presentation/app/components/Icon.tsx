@@ -31,6 +31,13 @@ export const ICON_NAMES = [
   'sun',
   'moon',
   'monitor',
+  'search',
+  'expand',
+  'restore',
+  'briefcase',
+  'layers',
+  'review',
+  'file',
 ] as const
 
 export type IconName = (typeof ICON_NAMES)[number]
@@ -58,6 +65,24 @@ const PATHS: Readonly<Record<IconName, string>> = {
   sun: 'M12 17a5 5 0 100-10 5 5 0 000 10zM12 1v2M12 21v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M1 12h2M21 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4',
   moon: 'M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z',
   monitor: 'M3 5h18v11H3zM8 20h8M12 16v4',
+  search: 'M17 10.5a6.5 6.5 0 11-13 0 6.5 6.5 0 0113 0zM15.5 15.5 21 21',
+  expand: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
+  restore: 'M4 9h5V4M15 4v5h5M20 15h-5v5M9 20v-5H4',
+  briefcase: 'M9 7V4h6v3M3 9q0-2 2-2h14q2 0 2 2v9q0 2-2 2H5q-2 0-2-2zM3 12q9 4 18 0M12 13v3',
+  layers: 'M3 8l9-5 9 5-9 5zM3 12l9 5 9-5M3 16l9 5 9-5',
+  review: 'M8 4H5v16h14V4h-3M9 3h6v4H9zM8.5 13l2.5 2.5 4.5-5',
+  file: 'M5 3h9l5 5v13H5zM14 3v6h5M9 13h6M9 17h4',
+}
+
+/** The open stem and the two offset pages form the workbench's R monogram. */
+export function ResumeMark({ size = 32 }: { readonly size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 36 36" fill="none" aria-hidden="true">
+      <path d="M8 9a5 5 0 015-5h13a5 5 0 015 5v17a5 5 0 01-5 5H13a5 5 0 01-5-5Z" fill="var(--accent)" opacity=".28" transform="rotate(13 19 18)" />
+      <rect x="4" y="4" width="24" height="29" rx="5" fill="var(--accent-fill)" />
+      <path d="M11 26V11h6a4.5 4.5 0 010 9h-1.5l6 6" stroke="var(--text-on-accent)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
 }
 
 export interface IconProps {

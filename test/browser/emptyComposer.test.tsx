@@ -50,8 +50,8 @@ describe('the empty conversation in a browser', () => {
   it('keeps the composer inside the window and starts a conversation from it', async () => {
     const user = userEvent.setup({ delay: null })
     renderShell()
-    await screen.findByRole('button', { name: '新建对话' })
-    await user.click(screen.getByRole('button', { name: '新建对话' }))
+    await screen.findByRole('button', { name: /^新建对话(?: |$)/ })
+    await user.click(screen.getByRole('button', { name: /^新建对话(?: |$)/ }))
 
     // The no-provider state renders its warning; the composer must stay inside
     // the window for this taller welcome as well.

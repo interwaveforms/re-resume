@@ -1,0 +1,89 @@
+.select-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  gap: var(--space-2);
+  text-align: left;
+}
+
+.select-value {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.select-trigger > svg {
+  color: var(--text-secondary);
+  transition: transform var(--duration-base) var(--ease-standard), color var(--duration-fast);
+}
+
+.select-trigger:disabled,
+.select-option[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.select-trigger:not(:disabled):hover {
+  background-color: var(--surface-hover);
+}
+
+.select-trigger[aria-expanded='true'] > svg {
+  transform: rotate(180deg);
+  color: var(--accent-text);
+}
+
+.select-listbox {
+  position: fixed;
+  z-index: 180;
+  overflow: auto;
+  padding: var(--space-1);
+  scroll-padding: var(--space-1);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-lg), var(--shadow-sm);
+  font-size: var(--text-size-base);
+  line-height: var(--leading-snug);
+  transform-origin: center top;
+  animation: select-reveal var(--duration-fast) var(--ease-enter);
+}
+
+.select-listbox[data-side='above'] {
+  transform-origin: center bottom;
+}
+
+.select-option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 15px;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height-lg);
+  border-radius: var(--radius-md);
+  padding: 6px 10px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.select-option[aria-selected='true'] {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.select-option[data-active] {
+  background: var(--accent-soft);
+}
+
+@keyframes select-reveal {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}

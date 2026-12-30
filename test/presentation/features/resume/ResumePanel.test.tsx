@@ -2,7 +2,7 @@
  * @file ResumePanel.test
  * @description The studio panel in jsdom with the Konva surface replaced by
  * inert elements: lifecycle chrome, the chapter list and entry picker, the
- * three editing tabs, the template gallery and the freeze transition. The
+ * editing tabs, the template gallery and the freeze transition. The
  * canvas drawing itself is covered by the browser test.
  */
 
@@ -31,6 +31,8 @@ vi.mock('react-konva', async () => {
     Group: container,
     Rect: nothing,
     Line: nothing,
+    Image: nothing,
+    Path: (props: { readonly data: string }) => React.createElement('span', { 'data-print-path': props.data }),
     Text: (props: { readonly text?: string }) => React.createElement('span', null, props.text),
   }
 })
@@ -71,6 +73,7 @@ describe('ResumePanel', () => {
     expect(initialRevision).toMatch(/修订 \d+ · /)
     expect(screen.getByRole('tab', { name: '组合' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '外观' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '图片' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '页面' })).toBeInTheDocument()
     expect(screen.getByText('个人信息')).toBeInTheDocument()
 
@@ -98,7 +101,7 @@ describe('ResumePanel', () => {
 
     await user.click(screen.getByRole('tab', { name: '外观' }))
     await screen.findByRole('radiogroup', { name: '简历模板' })
-    expect(document.querySelectorAll('.template-card')).toHaveLength(6)
+    expect(document.querySelectorAll('.template-card')).toHaveLength(12)
     const technical = screen.getByRole('radio', { name: /技术岗/ })
     await user.click(technical)
     await waitFor(() => expect(screen.getByRole('radio', { name: /技术岗/ })).toHaveAttribute('aria-checked', 'true'))
@@ -106,6 +109,9 @@ describe('ResumePanel', () => {
       expect(document.querySelector('.studio-revision-label')?.textContent).toMatch(/切换模板/)
     )
 
+    expect(document.querySelectorAll('[data-print-path]').length).toBeGreaterThan(0)
+    await user.click(screen.getByRole('radio', { name: '纯净' }))
+    await waitFor(() => expect(document.querySelectorAll('[data-print-path]')).toHaveLength(0))
     await user.click(screen.getByRole('tab', { name: '页面' }))
     const letter = await screen.findByRole('radio', { name: 'Letter' })
     await user.click(letter)
@@ -129,6 +135,28 @@ describe('ResumePanel', () => {
     expect(screen.queryByRole('button', { name: /^定稿$/ })).toBeNull()
   })
 
+  it('retains detached values with a source notice and can save a version without freezing', async () => {
+    const studio = newResumeStudioRoot()
+    await seedResume(studio, { title: '前端简历' })
+    const [entry] = (await studio.info.listEntries()).entries
+    if (!entry) throw new Error('Missing test entry.')
+    await studio.info.deleteEntry({ entryId: entry.id, confirmReferenced: true })
+    renderPanel(studio)
+    expect(await screen.findByText('部分资料来源已删除')).toBeInTheDocument()
+    const originalLength = useResumeStore.getState().revisions.length
+    await user.click(screen.getByRole('button', { name: '保存版本' }))
+    await user.type(screen.getByLabelText('版本名称'), '初次沟通')
+    await user.click(screen.getByRole('button', { name: '保存当前版本' }))
+    await user.click(await screen.findByRole('button', { name: '版本历史' }))
+    expect(await screen.findByText('版本 · 初次沟通')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '恢复到当前草稿' }))
+    expect(useResumeStore.getState().revisions).toHaveLength(originalLength)
+    await user.click(screen.getByRole('button', { name: '确认恢复' }))
+    await waitFor(() => expect(useResumeStore.getState().revisions).toHaveLength(originalLength + 1))
+    expect(useResumeStore.getState().resume?.status).toBe('draft')
+    expect(screen.getByRole('button', { name: '撤销' })).toBeEnabled()
+  })
+
   it('offers creation when there is no resume yet', async () => {
     const studio = newResumeStudioRoot()
     renderPanel(studio)
@@ -137,6 +165,6 @@ describe('ResumePanel', () => {
     await user.click(screen.getByRole('button', { name: /新建简历/ }))
     const dialog = await screen.findByRole('dialog', { name: '新建简历' })
     expect(dialog).toBeInTheDocument()
-    expect(screen.getAllByRole('radio')).toHaveLength(6)
+    expect(screen.getAllByRole('radio')).toHaveLength(12)
   })
 })

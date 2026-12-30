@@ -56,6 +56,7 @@ import type { ReadableError } from '../../../app/errorMessages'
 import { showToast } from '../../../app/stores/toastStore'
 import { publishWorkspaceSignal } from '../workspaceEvents'
 import { useRunStore } from './runStore'
+import { noFocus, useWorkspacePanel } from '../../workspace/workspacePanel'
 
 /** How many stored messages one session opens; the newest N, oldest first. */
 export const MESSAGE_WINDOW = 2000
@@ -429,6 +430,7 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
   },
 
   startDraft(mode = 'reset') {
+    if (mode === 'reset') useWorkspacePanel.getState().choose('new', noFocus)
     messageReads.next()
     composerIngests.next()
     useRunStore.getState().reset()
@@ -682,6 +684,8 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
     const clean = text.trim()
     if (clean === '' && attachments.length === 0) return
     let conversationId = get().activeId
+    const panel = useWorkspacePanel.getState()
+    const focus = panel.focuses[conversationId ?? 'new'] ?? noFocus
     set({ error: null })
     if (conversationId === null) {
       try {
@@ -701,11 +705,15 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
       pendingUser: { text: clean, contexts, attachments },
       attachmentError: null,
     })
-    // The resume summary block and every resume tool read this identifier. It is
-    // the attached resume when the user attached one, so the chips and the
-    // document the turn is about cannot disagree.
-    const activeResumeId =
-      contexts.find((context) => context.kind === 'resume')?.refId ?? null
+    // Reference chips are read-only. Browsing the canvas does not grant edit access.
+    if (panel.focuses.new === focus) {
+      panel.choose(conversationId, focus)
+      panel.choose('new', noFocus)
+    }
+    const activeResumeId = focus.resume
+    const supplied = focus.job === null ? contexts : [
+      { kind: 'jobPosting' as const, refId: focus.job }, ...contexts.filter((c) => c.kind !== 'jobPosting'),
+    ]
     useRunStore.getState().begin(conversationId)
     try {
       await current.conversation.runTurn(
@@ -715,9 +723,11 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
             conversationId,
             kind: 'user',
             markdown: clean,
-            contexts,
+            contexts: supplied,
             attachmentIds: attachments.map((attachment) => attachment.id),
           },
+          editMode: focus.mode,
+          instruction: `简历正文语言：${focus.language}。`,
           model: null,
           activeResumeId,
         },
@@ -811,9 +821,16 @@ export const useConversationStore = create<ConversationState>((set, get) => ({
         void get().loadConversations()
         return
       }
+      case 'changeRecorded': {
+        const conversation = get().activeId
+        const panel = useWorkspacePanel.getState()
+        if (conversation && event.resumeId && !panel.focuses[conversation]?.resume) {
+          panel.choose(conversation, { resume: event.resumeId })
+        }
+        return
+      }
       case 'textDelta':
       case 'turnStarted':
-      case 'changeRecorded':
       case 'usage':
         return
     }

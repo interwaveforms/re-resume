@@ -195,7 +195,11 @@ export async function executeToolCall(
     return finishFailed(deps, input, invocation, refusal)
   }
 
-  const metadata = readToolOutcomeMetadata(value)
+  const outcomeMetadata = readToolOutcomeMetadata(value)
+  // A staged proposal can reveal the preview, but never exposes a history undo
+  // button that could revert a preceding, unrelated edit.
+  const staged = outcomeMetadata.revisionId?.startsWith('pending:') === true
+  const metadata = staged ? { ...outcomeMetadata, revisionId: null } : outcomeMetadata
   const content = truncateToolResult(successResultJson(value))
   await deps.invocations.record({
     ...invocation,
@@ -214,7 +218,7 @@ export async function executeToolCall(
     revisionId: metadata.revisionId,
     resumeId: metadata.resumeId,
   })
-  if (metadata.changeIds.length > 0 || metadata.revisionId !== null) {
+  if (staged || metadata.changeIds.length > 0 || metadata.revisionId !== null) {
     deps.emit({
       type: 'changeRecorded',
       changeIds: metadata.changeIds,

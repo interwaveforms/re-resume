@@ -12,8 +12,8 @@
  * - State which missing references block freezing
  *
  * Constraints:
- * - Cross-aggregate reference checks are not here: the aggregate holds entry
- *   identifiers, not entries. The read path reports missing references and the
+ * - Cross-aggregate reference checks are not here: sections retain source ids
+ *   and selection snapshots. The read path reports missing references and the
  *   write path validates the composition change it is given.
  * - Pure data: no DOM, no storage, no package.
  */

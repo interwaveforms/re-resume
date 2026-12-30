@@ -69,6 +69,7 @@ import type {
 import type { TextMeasurer } from '../domain/resume/ports/TextMeasurer'
 import type { ConversationLibrary } from './wiring/conversation'
 import { createConversationService } from './wiring/conversation'
+import type { ConversationWiringOptions } from './wiring/conversation'
 import type { ConversationService } from './wiring/conversation'
 
 /** The memory repositories one preview window keeps for its whole lifetime. */
@@ -160,6 +161,7 @@ export interface PreviewConversationOptions {
   readonly failure?: ScriptedFailure
   /** Shared memory state; a fresh seeded state is built when omitted. */
   readonly state?: PreviewConversationState
+  readonly scoped?: Pick<ConversationWiringOptions, 'library' | 'repositories' | 'ids' | 'editions' | 'workspace'>
 }
 
 /** True when a request carries an image part, which the preview answers specially. */
@@ -229,6 +231,7 @@ export function createPreviewConversationService(
     secrets: [],
     pdfExporter: state.pdfExporter,
     pdfSaver: state.pdfSaver,
+    ...options.scoped,
     onWarning: (message, warning) => {
       console.warn(`[preview] ${message}`, warning)
     },

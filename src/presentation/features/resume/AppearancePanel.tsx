@@ -15,7 +15,9 @@ import { useState } from 'react'
 
 import type { AppearanceSettings } from '../../../domain/resume/AppearanceSettings'
 import { ACCENT_COLORS, HEADING_STYLES } from '../../../domain/resume/AppearanceSettings'
+import { useServices } from '../../app/ApplicationServicesProvider'
 import { SegmentedControl } from '../../app/components/SegmentedControl'
+import { StylePresetPicker } from './StylePresetPicker'
 import { Slider } from '../../app/components/Slider'
 import {
   ACCENT_SWATCHES,
@@ -39,6 +41,7 @@ function points(value: number): string {
 }
 
 export function AppearancePanel() {
+  const { workspace } = useServices()
   const resume = useResumeStore((state) => state.resume)
   const committing = useResumeStore((state) => state.committing)
   const setAppearance = useResumeStore((state) => state.setAppearance)
@@ -70,9 +73,12 @@ export function AppearancePanel() {
   }
 
   const commitLater = (patch: Partial<AppearanceSettings>): void => {
-    setOverride((current) => ({ ...current, ...patch }))
+    // One timer serves all sliders. Preserve every pending field when the user
+    // starts a second gesture before the first one has settled.
+    const pending = { ...override, ...patch }
+    setOverride(pending)
     debounce(() => {
-      void setAppearance(patch).then((accepted) => settle(patch, accepted))
+      void setAppearance(pending).then((accepted) => settle(pending, accepted))
     })
   }
 
@@ -83,13 +89,37 @@ export function AppearancePanel() {
 
   return (
     <div className="studio-stack">
-      <TemplateGallery />
+      <fieldset className="studio-fieldset" disabled={disabled}>
+        <legend className="studio-legend">章节图形</legend>
+        <SegmentedControl
+          label="章节图形"
+          options={[
+            { id: 'clean', label: '纯净' },
+            { id: 'line', label: '线描' },
+            { id: 'badge', label: '徽章' },
+          ] as const}
+          value={draft.graphics ?? 'clean'}
+          onChange={(graphics) => commitNow({ graphics })}
+        />
+      </fieldset>
+      <TemplateGallery pending={Object.keys(override).length > 0} />
+      {workspace ? (
+        <>
+          <div className="studio-divider" />
+          <StylePresetPicker
+            key={`${workspace.session.id}:${resume.id}`}
+            session={workspace.session}
+            resume={resume}
+            pending={committing || Object.keys(override).length > 0}
+          />
+        </>
+      ) : null}
 
       <div className="studio-divider" />
 
       <div className="studio-section-head">
         <h3 className="studio-subtitle">外观</h3>
-        <p className="studio-hint">这里的强调色只影响简历本身，界面强调色在设置里。</p>
+        <p className="studio-hint">仅更改这份简历。界面配色可在设置中调整。</p>
       </div>
 
       <fieldset className="studio-fieldset" disabled={disabled}>
@@ -165,7 +195,7 @@ export function AppearancePanel() {
       </div>
 
       <p className="studio-hint studio-palette-note">
-        可用强调色：{ACCENT_COLORS.length} 种；文字颜色保持正文纯黑，强调色用于标题线与链接。
+        {resume.document.templateId === 'minimal' ? '极简模板采用黑白排版。' : `可用强调色：${ACCENT_COLORS.length} 种。标题、线条和色块随模板变化。`}
       </p>
     </div>
   )

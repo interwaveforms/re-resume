@@ -12,21 +12,18 @@
  *
  * Constraints:
  * - The panel contents belong to the information and resume features; this
- *   file only frames them and routes their close command. The information panel
- *   is here; the resume panel is still its placeholder until its feature lands.
+ *   file only frames them and routes their close command. Switching between
+ *   single and split layout preserves each visible editor's component identity.
  * - A close is a navigation away from the information panel, so it goes through
  *   the panel's unsaved-draft guard rather than writing the shell state here.
  * - While closed, the contents are unmounted rather than hidden: a region that
  *   cannot be seen must not keep its buttons in the tab order.
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
-import {
-  PANEL_WIDTH_MAX,
-  PANEL_WIDTH_MIN,
-  PANEL_WIDTH_NARROW_MAX,
-} from '../../domain/settings/AppSettings'
+import { PANEL_WIDTH_MIN } from '../../domain/settings/AppSettings'
+import { Icon } from './components/Icon'
 import { IconButton } from './components/IconButton'
 import { TabList } from './components/Tabs'
 import { InfoPanel } from '../features/info/InfoPanel'
@@ -39,11 +36,20 @@ import {
 } from '../features/conversation/contextInjection'
 import { ResizeHandle } from './ResizeHandle'
 import type { LayoutTier } from './useLayoutTier'
-import { canSplitPanels, useViewportWidth } from './useLayoutTier'
 import { useShellStore } from './stores/shellStore'
 
 export interface PanelDockProps {
+  readonly layout: {
+    readonly width: number
+    readonly maximum: number
+    readonly minimum: number
+    readonly split: boolean
+    readonly splitWidth: number
+  }
   readonly tier: LayoutTier
+  readonly focused: boolean
+  readonly activeTab: PanelKind
+  readonly onTabChange: (panel: PanelKind) => void
 }
 
 type PanelKind = 'resume' | 'info'
@@ -58,8 +64,14 @@ const PANEL_TITLES: Readonly<Record<PanelKind, string>> = {
   info: '简历信息',
 }
 
-/** Below this width two panes would each fall under their own minimum. */
-const TWO_PANE_MIN_WIDTH = PANEL_WIDTH_MIN * 2
+function DockTitle({ kind }: { readonly kind: PanelKind }) {
+  return (
+    <h2 className="dock-title">
+      <Icon name={kind === 'info' ? 'id-card' : 'pen'} />
+      {PANEL_TITLES[kind]}
+    </h2>
+  )
+}
 
 function panelBody(kind: PanelKind) {
   return kind === 'resume' ? (
@@ -75,29 +87,42 @@ function panelBody(kind: PanelKind) {
   )
 }
 
-/**
- * Both feature panels fill their region and own their own scrolling; the
- * placeholder-centered body layout would leave them floating in the middle of a
- * scroll container.
- */
-function dockBodyClass(_kind: PanelKind): string {
-  return 'dock-body dock-body-fill'
-}
-
-function PaneHeader({ kind, onClose }: { readonly kind: PanelKind; readonly onClose: () => void }) {
+function DockPane({ kind, split, ratio, tabs, onClose }: {
+  readonly kind: PanelKind
+  readonly split: boolean
+  readonly ratio?: number
+  readonly tabs: boolean
+  readonly onClose: () => void
+}) {
   const title = PANEL_TITLES[kind]
   return (
-    <header className="dock-head">
-      <h2 className="dock-title">{title}</h2>
-      <IconButton icon="close" label={`关闭${title}`} size="small" onClick={onClose} />
-    </header>
+    <section
+      className="dock-pane"
+      style={split && ratio !== undefined ? { flex: `0 1 ${ratio * 100}%` } : undefined}
+      aria-label={split ? title : undefined}
+    >
+      {split ? (
+        <header className="dock-head">
+          <DockTitle kind={kind} />
+          <IconButton icon="close" label={`关闭${title}`} size="small" onClick={onClose} />
+        </header>
+      ) : null}
+      <div
+        className="dock-body dock-body-fill"
+        role={tabs ? 'tabpanel' : undefined}
+        id={tabs ? `tabpanel-${kind}` : undefined}
+        aria-labelledby={tabs ? `tab-${kind}` : undefined}
+      >
+        {panelBody(kind)}
+      </div>
+    </section>
   )
 }
 
 /**
  * The divider between the two panes. The split is a view preference of the
- * current window, not a stored setting, so it starts at the middle and lives
- * as long as the window does.
+ * current window, not a stored setting. Focus mode gives the editor extra
+ * room until the user chooses a split. Double-clicking restores equal panes.
  */
 function SplitDivider({
   ratio,
@@ -108,7 +133,11 @@ function SplitDivider({
   readonly bounds: { readonly minimum: number; readonly maximum: number }
   readonly onChange: (ratio: number) => void
 }) {
-  const drag = useRef<{ readonly pointerId: number; readonly rect: DOMRect } | null>(null)
+  const drag = useRef<{
+    readonly pointerId: number
+    readonly rect: DOMRect
+    readonly initialRatio: number
+  } | null>(null)
 
   const ratioAt = (clientX: number, rect: DOMRect): number => {
     const raw = rect.width === 0 ? 0.5 : (clientX - rect.left) / rect.width
@@ -120,8 +149,9 @@ function SplitDivider({
     const split = event.currentTarget.closest<HTMLElement>('.panel-split')
     if (split === null) return
     event.preventDefault()
+    event.currentTarget.focus()
     event.currentTarget.setPointerCapture(event.pointerId)
-    drag.current = { pointerId: event.pointerId, rect: split.getBoundingClientRect() }
+    drag.current = { pointerId: event.pointerId, rect: split.getBoundingClientRect(), initialRatio: ratio }
   }
 
   const onPointerMove = (event: PointerEvent<HTMLDivElement>): void => {
@@ -130,20 +160,27 @@ function SplitDivider({
     onChange(ratioAt(event.clientX, state.rect))
   }
 
-  const onPointerUp = (): void => {
+  const cancelDrag = (): void => {
+    if (drag.current === null) return
+    onChange(drag.current.initialRatio)
     drag.current = null
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.key === 'Escape' && drag.current !== null) {
+      event.preventDefault()
+      cancelDrag()
+      return
+    }
     const step = event.shiftKey ? 0.08 : 0.02
-    if (event.key === 'ArrowLeft') {
-      event.preventDefault()
-      onChange(Math.max(bounds.minimum, ratio - step))
+    switch (event.key) {
+      case 'Home': onChange(bounds.minimum); break
+      case 'End': onChange(bounds.maximum); break
+      case 'ArrowLeft': onChange(Math.max(bounds.minimum, ratio - step)); break
+      case 'ArrowRight': onChange(Math.min(bounds.maximum, ratio + step)); break
+      default: return
     }
-    if (event.key === 'ArrowRight') {
-      event.preventDefault()
-      onChange(Math.min(bounds.maximum, ratio + step))
-    }
+    event.preventDefault()
   }
 
   return (
@@ -158,57 +195,34 @@ function SplitDivider({
       tabIndex={0}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerUp}
+      title="拖动调整分栏，双击等分"
+      onPointerUp={() => { drag.current = null }}
+      onPointerCancel={cancelDrag}
+      onLostPointerCapture={cancelDrag}
+      onDoubleClick={() => onChange(0.5)}
       onKeyDown={onKeyDown}
     />
   )
 }
 
-export function PanelDock({ tier }: PanelDockProps) {
+export function PanelDock({ tier, layout, focused, activeTab, onTabChange }: PanelDockProps) {
   const rightPanel = useShellStore((state) => state.rightPanel)
-  const rightWidth = useShellStore((state) => state.rightWidth)
   const setRightWidth = useShellStore((state) => state.setRightWidth)
   const setRightPanel = useShellStore((state) => state.setRightPanel)
   const togglePanel = useShellStore((state) => state.togglePanel)
-  const viewportWidth = useViewportWidth()
-
-  const [activeTab, setActiveTab] = useState<PanelKind>('resume')
-  const [splitRatio, setSplitRatio] = useState(0.5)
-  const dockRef = useRef<HTMLElement>(null)
-
+  const { width: dockWidth, minimum: resizeMinimum, maximum, split: splitView, splitWidth } = layout
+  const [splitRatio, setSplitRatio] = useState<number | null>(null)
   const open = rightPanel !== 'none'
-
-  // Below the compact breakpoint the drawer covers the conversation, so opening
-  // it moves the keyboard into it; Escape and the close button then return it.
-  useEffect(() => {
-    if (tier !== 'compact' || !open) return
-    dockRef.current?.focus()
-  }, [tier, open])
-  const maximum = tier === 'wide' ? PANEL_WIDTH_MAX : PANEL_WIDTH_NARROW_MAX
-  const storedWidth = Math.min(rightWidth, maximum)
   const both = rightPanel === 'both'
-  // Both panes need enough window beside the conversation; below that the dock
-  // keeps one pane at a time behind the tabs and remembers which panel was last
-  // in front. The stored width is not rewritten, so closing one panel returns to
-  // the width the user chose.
-  const splitView = both && tier === 'wide' && canSplitPanels(viewportWidth)
-  const dockWidth = splitView ? Math.max(storedWidth, TWO_PANE_MIN_WIDTH) : storedWidth
-  const minimumRatio = dockWidth === 0 ? 0.5 : Math.min(0.5, PANEL_WIDTH_MIN / dockWidth)
+  const minimumRatio = Math.min(0.5, PANEL_WIDTH_MIN / Math.max(1, splitWidth))
   const bounds = { minimum: minimumRatio, maximum: 1 - minimumRatio }
-  const resizeMinimum = splitView ? TWO_PANE_MIN_WIDTH : PANEL_WIDTH_MIN
+  const preferredRatio = splitRatio ?? (focused ? 0.6 : 0.5)
+  const renderedRatio = Math.min(bounds.maximum, Math.max(bounds.minimum, preferredRatio))
 
-  // In the tabs fallback, opening the second panel brings the newly opened one
-  // to the front; without this the tab would stay on whichever pane happened to
-  // be in front before the other entry was used.
-  const previousPanel = useRef(rightPanel)
-  useEffect(() => {
-    const previous = previousPanel.current
-    previousPanel.current = rightPanel
-    if (splitView || rightPanel !== 'both') return
-    if (previous === 'resume') setActiveTab('info')
-    if (previous === 'info') setActiveTab('resume')
-  }, [rightPanel, splitView])
+  const setActiveTab = (panel: PanelKind): void => {
+    if (activeTab === 'info' && panel !== activeTab) requestInfoPanelClose(() => onTabChange(panel))
+    else onTabChange(panel)
+  }
 
   // A close is a navigation away from the information panel, so it has to pass
   // the panel's unsaved-draft guard first. With the panel not mounted (the
@@ -218,10 +232,10 @@ export function PanelDock({ tier }: PanelDockProps) {
 
   return (
     <aside
-      ref={dockRef}
       id="panel-dock"
       className="panel-dock"
       data-open={open}
+      data-split={splitView}
       aria-label="右侧面板"
       // Nothing focusable is rendered while the dock is closed, so hiding it
       // from assistive technology cannot strand the tab order in it.
@@ -232,60 +246,35 @@ export function PanelDock({ tier }: PanelDockProps) {
       {open ? (
         <>
           <div className="panel-dock-surface">
-            {splitView ? (
-              <div className="panel-split">
-                <section
-                  className="dock-pane"
-                  style={{ flexBasis: `${Math.round(splitRatio * 100)}%` }}
-                  aria-label="简历创作"
-                >
-                  <PaneHeader kind="resume" onClose={() => togglePanel('resume')} />
-                  <div className={dockBodyClass('resume')}>{panelBody('resume')}</div>
-                </section>
-                <SplitDivider ratio={splitRatio} bounds={bounds} onChange={setSplitRatio} />
-                <section className="dock-pane" aria-label="简历信息">
-                  <PaneHeader kind="info" onClose={closeInfoPane} />
-                  <div className={dockBodyClass('info')}>{panelBody('info')}</div>
-                </section>
-              </div>
-            ) : (
-              <>
-                <header className="dock-head">
-                  {both ? (
-                    <TabList
-                      tabs={PANEL_TABS}
-                      active={activeTab}
-                      onChange={setActiveTab}
-                      label="面板切换"
-                      className="tabs-list-dock"
-                    />
-                  ) : (
-                    <h2 className="dock-title">
-                      {PANEL_TITLES[rightPanel === 'resume' ? 'resume' : 'info']}
-                    </h2>
-                  )}
-                  <IconButton icon="close" label="关闭面板" size="small" onClick={closeAll} />
-                </header>
-                <div
-                  className={dockBodyClass(
-                    both ? activeTab : rightPanel === 'resume' ? 'resume' : 'info',
-                  )}
-                  // The tab list names the panel it controls; the single-panel
-                  // header has no tab list and therefore no tabpanel role.
-                  {...(both
-                    ? {
-                        role: 'tabpanel' as const,
-                        id: `tabpanel-${activeTab}`,
-                        'aria-labelledby': `tab-${activeTab}`,
-                      }
-                    : {})}
-                >
-                  {panelBody(both ? activeTab : rightPanel === 'resume' ? 'resume' : 'info')}
-                </div>
-              </>
+            {splitView ? null : (
+              <header className="dock-head">
+                {both ? (
+                  <TabList
+                    tabs={PANEL_TABS}
+                    active={activeTab}
+                    onChange={setActiveTab}
+                    label="面板切换"
+                    className="tabs-list-dock"
+                  />
+                ) : (
+                  <DockTitle kind={rightPanel} />
+                )}
+                <IconButton icon="close" label="关闭面板" size="small" onClick={closeAll} />
+              </header>
             )}
+            <div className="panel-split">
+              {splitView || (both ? activeTab : rightPanel) === 'resume' ? (
+                <DockPane kind="resume" split={splitView} ratio={renderedRatio} tabs={both && !splitView} onClose={() => togglePanel('resume')} />
+              ) : null}
+              {splitView ? (
+                <SplitDivider ratio={renderedRatio} bounds={bounds} onChange={setSplitRatio} />
+              ) : null}
+              {splitView || (both ? activeTab : rightPanel) === 'info' ? (
+                <DockPane kind="info" split={splitView} tabs={both && !splitView} onClose={closeInfoPane} />
+              ) : null}
+            </div>
           </div>
-          {tier === 'compact' ? null : (
+          {tier === 'compact' || focused ? null : (
             <ResizeHandle
               width={dockWidth}
               minimum={resizeMinimum}

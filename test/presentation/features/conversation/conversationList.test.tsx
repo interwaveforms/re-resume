@@ -171,6 +171,7 @@ describe('ConversationList', () => {
     await user.type(input, '改名后的会话{Enter}')
 
     await waitFor(() => expect(useConversationStore.getState().conversations[0]?.title).toBe('改名后的会话'))
+    expect(screen.getByRole('button', { name: /改名后的会话/ })).toHaveFocus()
 
     await user.click(screen.getByRole('button', { name: '置顶对话' }))
     await waitFor(() => expect(useConversationStore.getState().conversations[0]?.pinned).toBe(true))

@@ -10,6 +10,7 @@
  *   the canvas decides where the section is.
  */
 
+import { ReviewNotice } from '../review/ReviewNotice'
 import {
   ActionErrorNotice,
   AgentBusyBar,
@@ -27,6 +28,7 @@ export function ResumeNotices() {
       <ActionErrorNotice />
       <MissingReferencesNotice />
       <EntryUpdatesNotice />
+      <ReviewNotice />
       <FrozenNotice />
     </div>
   )

@@ -56,6 +56,30 @@ afterEach(() => {
 })
 
 describe('the transcript window', () => {
+  it('jumps to the latest message without smooth scrolling when motion is reduced', () => {
+    useConversationStore.setState({
+      activeId: CONVERSATION_ID,
+      messages: [message('question', 1, 'user')],
+      messagesStatus: 'ready',
+    })
+    render(<MessageList />)
+    const transcript = screen.getByRole('log')
+    const requests: ScrollToOptions[] = []
+    Object.defineProperties(transcript, {
+      scrollHeight: { value: 720 },
+      clientHeight: { value: 200 },
+      scrollTo: { value: (options: ScrollToOptions) => requests.push(options) },
+    })
+    fireEvent.scroll(transcript, { target: { scrollTop: 100 } })
+    document.documentElement.dataset.motion = 'reduced'
+    try {
+      fireEvent.click(screen.getByRole('button', { name: '回到最新消息' }))
+      expect(requests).toEqual([{ behavior: 'auto', top: 720 }])
+    } finally {
+      delete document.documentElement.dataset.motion
+    }
+  })
+
   it('groups 2000 messages into one block per turn', () => {
     const groups = groupMessages(longConversation())
     expect(groups).toHaveLength(1000)

@@ -17,8 +17,8 @@ const MAX_STEM_CODE_POINTS = 80
 
 const FALLBACK_STEM = '简历'
 
-export function sanitizePdfFileName(suggestedName: string): string {
-  const stem = suggestedName.replace(/\.pdf$/iu, '')
+export function sanitizePdfFileName(suggestedName: string, format: 'pdf' | 'docx' = 'pdf'): string {
+  const stem = suggestedName.replace(format === 'docx' ? /\.docx$/iu : /\.pdf$/iu, '')
   const withoutControl = [...stem]
     .map((char) => ((char.codePointAt(0) ?? 0) < 0x20 ? ' ' : char))
     .join('')
@@ -28,5 +28,5 @@ export function sanitizePdfFileName(suggestedName: string): string {
   let trimmed = cleaned
   while (trimmed.endsWith('.') || trimmed.endsWith(' ')) trimmed = trimmed.slice(0, -1)
   const bounded = [...trimmed].slice(0, MAX_STEM_CODE_POINTS).join('').trim()
-  return `${bounded === '' ? FALLBACK_STEM : bounded}.pdf`
+  return `${bounded === '' ? FALLBACK_STEM : bounded}.${format}`
 }

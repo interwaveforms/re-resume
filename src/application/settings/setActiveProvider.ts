@@ -16,7 +16,8 @@
 
 import type { ProviderConfig } from '../../domain/settings/ProviderConfig'
 import { saveAppSettings } from './saveAppSettings'
-import { providerNotFound } from './providerConfiguration'
+import { providerNotFound, providerNotConfigured, readProviderCredential } from './providerConfiguration'
+import { isLocalProviderEndpoint } from '../../domain/settings/ProviderConfig'
 import type { ProviderConfigurationDeps } from './providerConfiguration'
 
 export interface SetActiveProviderInput {
@@ -29,6 +30,9 @@ export async function setActiveProvider(
 ): Promise<ProviderConfig> {
   const config = await deps.providers.findById(input.id)
   if (config === null) throw providerNotFound(input.id)
+  if (!isLocalProviderEndpoint(config.baseUrl) && !(await readProviderCredential(deps, config))) {
+    throw providerNotConfigured(input.id)
+  }
   const previous = await deps.providers.findActive()
   await deps.providers.setActive(config.id)
   try {

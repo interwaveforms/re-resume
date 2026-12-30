@@ -32,7 +32,7 @@ export const PREVIEW_PROVIDERS: readonly ProviderConfig[] = [
     id: PREVIEW_PROVIDER_ID,
     name: '示例模型服务',
     kind: 'openai-compatible',
-    baseUrl: 'https://preview.example.com/v1',
+    baseUrl: 'https://api.openai.com/v1',
     modelId: 'preview-scripted',
     secretRef: providerSecretRef(PREVIEW_PROVIDER_ID),
     // The scripted preview model accepts image parts, so the screenshot flow is

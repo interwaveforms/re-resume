@@ -33,6 +33,8 @@ export interface RetryRunInput {
 }
 
 export interface RetryRunDeps extends RunAgentTurnDeps {
+  readonly forRetry?: (request: RunAgentTurnInput) => RunAgentTurnDeps
+  readonly retryPolicy?: (id: MessageId) => Promise<Pick<RunAgentTurnInput, 'editMode' | 'instruction'>>
   readonly messageContexts: MessageContextRepository
 }
 
@@ -80,6 +82,8 @@ export async function retryRun(
     })
   }
   const contexts = await deps.messageContexts.listByMessage(userMessage.id)
+  const originalRun = message.runId ? await deps.runs.findById(message.runId) : null
+  const policy = await deps.retryPolicy?.(userMessage.id)
   // The answer and every tool card after the user turn are replaced; the user
   // message is the point the retry starts from.
   await deps.messages.deleteAfter(input.conversationId, userMessage.seq)
@@ -94,9 +98,12 @@ export async function retryRun(
     },
     existingUserMessageId: userMessage.id,
     model: null,
-    activeResumeId: null,
+    activeResumeId: originalRun?.resumeId ?? null,
+    // A retry never gains additional write permission after an analysis-only turn.
+    editMode: policy?.editMode ?? (deps.forRetry ? 'read' : undefined),
+    instruction: policy?.instruction,
   }
-  return runAgentTurn(deps, retryInput)
+  return runAgentTurn(deps.forRetry?.(retryInput) ?? deps, retryInput)
 }
 
 function lastUserBefore(messages: readonly Message[], assistant: Message): Message | null {

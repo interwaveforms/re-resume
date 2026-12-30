@@ -107,7 +107,7 @@ fn copy_once(config_directory: &Path) -> Result<DatabaseBackupOutcome, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{copy_once, BackupStatus};
+    use super::{BackupStatus, copy_once};
     use std::fs;
 
     fn temporary_directory(name: &str) -> std::path::PathBuf {

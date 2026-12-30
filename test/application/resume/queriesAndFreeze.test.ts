@@ -168,7 +168,20 @@ describe('freezeResume', () => {
     expect(frozen?.status).toBe('frozen')
     expect(frozen?.snapshots).toHaveLength(1)
     expect(result.snapshot.seq).toBe(1)
-    expect(result.snapshot.frozenState).toEqual(store.resume.document)
+    const library = await deps.entries.listAll()
+    const modules = await deps.customModules.listAll()
+    expect(result.snapshot.frozenState).toEqual({
+      ...store.resume.document,
+      sections: store.resume.document.sections.map((section) => ({
+        ...section,
+        ...(section.entryIds.length > 0 && {
+          entrySnapshots: section.entryIds.map((id) => library.find((entry) => entry.id === id)),
+        }),
+        ...(section.customModuleId && {
+          moduleSnapshot: modules.find((module) => module.id === section.customModuleId),
+        }),
+      })),
+    })
     expect(result.snapshot.materialized.blocks.length).toBeGreaterThan(15)
     expect(result.overflows).toEqual([])
     const stored = await store.repository.findSnapshotById(result.snapshot.id)

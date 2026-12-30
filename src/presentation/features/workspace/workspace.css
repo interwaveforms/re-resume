@@ -1,0 +1,363 @@
+.ws-review-banner {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  padding: 8px 12px;
+  font-size: var(--text-size-sm);
+  border: 0;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.ws-shade {
+  position: fixed;
+  inset: 0;
+  z-index: 160;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 28%);
+}
+
+.ws-sheet {
+  width: min(940px, 94vw);
+  height: min(730px, 90vh);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-panel);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xl);
+  box-shadow: 0 32px 92px rgb(0 0 0 / 22%);
+  overflow: hidden;
+  outline: none;
+  font-size: var(--text-size-base);
+}
+
+.ws-sheet > header,
+.ws-sheet > nav,
+.ws-actions,
+.ws-row,
+.ws-context {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ws-sheet > header {
+  padding: 16px 24px 8px;
+  justify-content: space-between;
+  color: var(--text-secondary);
+}
+
+.ws-sheet > header strong {
+  color: var(--text-primary);
+}
+
+.ws-sheet > header span {
+  margin-inline: 6px;
+}
+
+.ws-sheet > nav {
+  padding: 0 22px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.ws-page {
+  min-height: 0;
+  flex: 1;
+}
+
+.ws-columns {
+  display: grid;
+  height: 100%;
+  grid-template-columns: minmax(175px, 26%) 1fr;
+}
+
+.ws-index,
+.ws-details {
+  overflow: auto;
+  min-width: 0;
+}
+
+.ws-index {
+  padding: 18px 14px;
+  background: var(--surface-sidebar);
+  border-right: 1px solid var(--border-subtle);
+}
+
+.ws-details {
+  padding: 26px clamp(20px, 3vw, 44px) 36px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.ws-sheet h2 {
+  margin: 0 0 14px;
+  font-size: var(--text-size-xl);
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.ws-sheet h3 {
+  margin: 16px 0 8px;
+  font-size: var(--text-size-base);
+  font-weight: 600;
+}
+
+.ws-sheet p,
+.ws-sheet small,
+.ws-export p {
+  color: var(--text-secondary);
+  font-size: var(--text-size-sm);
+  line-height: 1.6;
+}
+
+.ws-sheet p {
+  margin: 5px 0 14px;
+}
+
+.ws-sheet small {
+  display: block;
+  margin-top: 4px;
+  font-weight: 400;
+}
+
+.ws-sheet button:where(:not(.select-trigger)),
+.ws-context button:where(:not(.select-trigger)) {
+  font: inherit;
+  background: transparent;
+  color: var(--text-primary);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  padding: 7px 10px;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast),
+    color var(--duration-fast);
+}
+
+.ws-context {
+  min-height: 32px;
+  gap: 4px;
+  min-width: 0;
+  font-size: var(--text-size-sm);
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.ws-context button {
+  padding: 4px 5px;
+  min-width: 0;
+  max-width: 30%;
+  color: var(--text-secondary);
+}
+
+.ws-context .select-trigger {
+  flex: 1 1 20%;
+  width: auto;
+  height: var(--control-height);
+  gap: var(--space-1);
+  padding: 0 7px;
+  font-size: inherit;
+  border-radius: var(--radius-sm);
+  border-color: var(--border-subtle);
+}
+
+.ws-context .select-trigger[aria-expanded='true'] {
+  color: var(--accent-text);
+  border-color: var(--accent-text);
+  background: var(--accent-soft);
+}
+
+.ws-details button {
+  border-color: var(--border-subtle);
+}
+
+.ws-index button {
+  display: block;
+  margin: 3px 0;
+  text-align: left;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.ws-index h3 {
+  padding-left: 10px;
+  color: var(--text-secondary);
+  font-size: var(--text-size-sm);
+}
+
+.ws-sheet button:hover,
+.ws-context button:hover {
+  background: var(--surface-hover);
+}
+
+.ws-sheet button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.ws-sheet button[aria-pressed='true'],
+.ws-context .ws-review-link {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.ws-sheet .ws-primary {
+  color: var(--text-on-accent);
+  background: var(--accent-fill);
+  border-color: transparent;
+  text-align: center;
+}
+
+.ws-sheet .ws-primary:hover {
+  color: var(--text-on-accent);
+  background: var(--accent-fill-hover);
+}
+
+.ws-sheet :focus,
+.ws-context :focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.ws-details label {
+  display: block;
+  margin-bottom: 14px;
+  font-weight: 500;
+}
+
+.ws-row {
+  align-items: stretch;
+  margin-bottom: 14px;
+}
+
+.ws-row > * {
+  flex: 1;
+  min-width: 0;
+}
+
+.ws-row > label {
+  margin: 0;
+}
+
+.ws-actions {
+  flex-wrap: wrap;
+  margin: 14px 0;
+}
+
+.ws-details .select-trigger {
+  margin-top: 5px;
+  font-weight: 400;
+  min-height: calc(var(--control-height-lg) + 6px);
+}
+
+.ws-sheet input:not([type='checkbox']),
+.ws-sheet textarea {
+  display: block;
+  width: 100%;
+  color: var(--text-primary);
+  font: inherit;
+  font-weight: 400;
+  padding: 9px 12px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-app);
+  border-radius: var(--radius-md);
+  margin-top: 5px;
+}
+
+.ws-sheet textarea {
+  resize: vertical;
+  min-height: 62px;
+}
+
+.ws-sheet input[type='checkbox'],
+.ws-export input[type='radio'] {
+  accent-color: var(--accent);
+  margin-right: 6px;
+}
+
+.ws-index input[type='search'] {
+  margin-bottom: 12px;
+}
+
+.ws-sheet details {
+  margin: 14px 0;
+}
+
+.ws-sheet summary {
+  color: var(--accent-text);
+  cursor: pointer;
+}
+
+.ws-checks,
+.ws-raw {
+  padding: 12px;
+  background: var(--surface-app);
+  max-height: 210px;
+  overflow: auto;
+  border-radius: var(--radius-md);
+}
+
+.ws-checks label {
+  margin: 5px 0;
+}
+
+.ws-raw,
+.ws-diff {
+  white-space: pre-wrap;
+}
+
+.ws-details article {
+  padding: 14px 0;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.ws-diff {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.ws-diff > div {
+  padding: 12px;
+  background: var(--surface-sunken);
+  border-radius: var(--radius-md);
+}
+
+.ws-diff > div + div {
+  background: var(--accent-soft);
+}
+
+.ws-sheet [role='alert'] {
+  color: var(--text-primary);
+  border-left: 3px solid var(--accent);
+  padding: 7px 12px;
+  background: var(--surface-sunken);
+}
+
+.ws-export {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  margin: 8px 0;
+  padding: 10px;
+}
+
+.ws-export label {
+  margin-right: 12px;
+}
+
+@media (max-width: 1000px) {
+  .ws-row {
+    flex-wrap: wrap;
+  }
+
+  .ws-row > * {
+    flex-basis: 130px;
+  }
+
+  .ws-details {
+    padding: 20px;
+  }
+}

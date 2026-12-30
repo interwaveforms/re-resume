@@ -49,12 +49,22 @@ afterEach(() => {
 })
 
 describe('resume studio store', () => {
-  it('loads the mail list and the rendered document', async () => {
+  it('keeps an empty draft editable without printing empty section headings', async () => {
+    const root = newResumeStudioRoot()
+    await seedResume(root, { title: '空白简历', entries: [] })
+    await attachTo(root)
+    expect(studio().resume?.document.sections.length).toBeGreaterThan(0)
+    expect(studio().layout?.pages).toHaveLength(0)
+    expect(studio().materialized?.blocks).toHaveLength(0)
+    expect(studio().revisions).toHaveLength(1)
+  })
+
+  it('loads the resume list and the rendered document', async () => {
     const root = newResumeStudioRoot()
     const seeded = await seedResume(root, {
       title: '前端简历',
       templateId: listTemplates()[0]?.id,
-      entries: [],
+      entries: studioEntries(),
     })
     await attachTo(root)
 
@@ -63,7 +73,7 @@ describe('resume studio store', () => {
     expect(studio().resume?.title).toBe('前端简历')
     expect(studio().layout?.pages.length).toBeGreaterThan(0)
     expect(studio().materialized?.blocks.length).toBeGreaterThan(0)
-    expect(studio().revisions).toHaveLength(1)
+    expect(studio().revisions).toHaveLength(1 + studioEntries().filter((entry) => entry.moduleKind !== 'custom').length)
     expect(studio().currentPage).toBe(0)
   })
 
@@ -115,7 +125,7 @@ describe('resume studio store', () => {
     expect(studio().revisions).toHaveLength(revisionsBefore)
   })
 
-  it('refuses to freeze while a referenced entry is missing, then reports it', async () => {
+  it('keeps selected text after its source is deleted and freezes that snapshot', async () => {
     const root = newResumeStudioRoot()
     const seeded = await seedResume(root, {
       title: '前端简历',
@@ -127,10 +137,15 @@ describe('resume studio store', () => {
     await attachTo(root)
     await reloadSelected()
 
-    expect(studio().materialized?.missingReferences.length).toBeGreaterThan(0)
-    expect(await studio().freeze()).toBe(false)
-    expect(studio().actionError?.message ?? '').toMatch(/失效|引用/)
+    expect(studio().entries.some((entry) => entry.id === 'entry-project')).toBe(false)
+    const before = studio().materialized
+    expect(before?.missingReferences).toEqual([])
+    expect(before?.blocks.flatMap((block) => block.paragraphs.map((item) => item.text)))
+      .toContain('负责结算链路的组件化拆分。')
+    expect(await studio().freeze()).toBe(true)
     expect(studio().resume?.id).toBe(seeded.resumeId)
+    expect(studio().resume?.status).toBe('frozen')
+    expect(studio().resume?.snapshots[0]?.materialized).toEqual(before)
   })
 
   it('marks entries updated after the resume was saved', async () => {

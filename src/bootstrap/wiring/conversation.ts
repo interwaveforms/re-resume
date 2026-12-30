@@ -71,6 +71,10 @@ import { recoverInterruptedRuns } from '../../application/generation/recoverInte
 import type { RecoverySummary } from '../../application/generation/recoverInterruptedRuns'
 import { retryRun } from '../../application/generation/retryRun'
 import { runAgentTurn } from '../../application/generation/runAgentTurn'
+import { turnAccess } from '../../application/workspace/agentAccess'
+import { policyFor } from '../../application/workspace/turnPolicy'
+import type { ReviewDesk } from '../../application/workspace/review'
+import type { WorkspaceSession } from '../../application/workspace/directory'
 import { buildToolRegistry } from '../../application/generation/buildToolRegistry'
 import type { RunAgentTurnDeps } from '../../application/generation/runAgentTurn'
 import type { ToolPackDeps } from '../../application/generation/tools/deps'
@@ -79,7 +83,7 @@ import type { ActiveRunRegistry } from '../../application/generation/activeRunRe
 import { UnconfiguredModelProvider } from '../../infrastructure/http/ProviderAdapters/UnconfiguredModelProvider'
 import { OpenAiCompatibleProvider } from '../../infrastructure/http/ProviderAdapters/OpenAiCompatibleProvider'
 import { AnthropicProvider } from '../../infrastructure/http/ProviderAdapters/AnthropicProvider'
-import { resolveImageSupport } from '../../domain/settings/ProviderConfig'
+import { isLocalProviderEndpoint, resolveImageSupport } from '../../domain/settings/ProviderConfig'
 import type { HttpClient } from '../../infrastructure/http/TauriHttpClient'
 
 /** The repositories the conversation area owns. */
@@ -118,6 +122,8 @@ export interface ConversationWiringOptions {
   /** The renderer and saver the `exportPdf` tool calls. */
   readonly pdfExporter: ResumePdfExporter
   readonly pdfSaver: PdfFileSaver
+  readonly editions?: ToolPackDeps['editions']
+  readonly workspace?: { session: WorkspaceSession; desk: ReviewDesk }
   readonly maxOutputTokens?: number
   readonly onWarning?: (message: string, error: unknown) => void
 }
@@ -125,8 +131,14 @@ export interface ConversationWiringOptions {
 /** The surface the interface calls; every method is one use case. */
 export interface ConversationService {
   createConversation(input?: CreateConversationInput): Promise<Conversation>
-  renameConversation(input: { readonly conversationId: ConversationId; readonly title: string }): Promise<Conversation>
-  togglePinned(input: { readonly conversationId: ConversationId; readonly pinned: boolean }): Promise<Conversation>
+  renameConversation(input: {
+    readonly conversationId: ConversationId
+    readonly title: string
+  }): Promise<Conversation>
+  togglePinned(input: {
+    readonly conversationId: ConversationId
+    readonly pinned: boolean
+  }): Promise<Conversation>
   deleteConversation(input: { readonly conversationId: ConversationId }): Promise<void>
   listConversations(): Promise<ListConversationsOutput>
   listMessages(conversationId: ConversationId, limit: number): Promise<readonly Message[]>
@@ -185,6 +197,7 @@ export function createConversationService(input: ConversationServiceInput): Conv
   // `ToolPackDeps` reaches the turn through this spread, and the loop's own
   // type keeps the run-specific fields out of the tools.
   const toolDeps: ToolPackDeps = {
+    editions: input.editions,
     model,
     entries: library.entries,
     customModules: library.customModules,
@@ -202,8 +215,14 @@ export function createConversationService(input: ConversationServiceInput): Conv
     pdfSaver,
   }
   const registry = buildToolRegistry(toolDeps)
-  const turnDeps = (signal: AbortSignal, emit: (event: AgentEvent) => void): RunAgentTurnDeps => ({
+  const policy = input.workspace ? policyFor(input.workspace.session) : undefined
+  const turnDeps = (
+    signal: AbortSignal,
+    emit: (event: AgentEvent) => void,
+    request?: RunAgentTurnInput,
+  ): RunAgentTurnDeps => ({
     ...toolDeps,
+    ...policy,
     titleModel,
     registry,
     conversations: repositories.conversations,
@@ -215,6 +234,9 @@ export function createConversationService(input: ConversationServiceInput): Conv
     secrets,
     maxOutputTokens,
     onWarning,
+    ...(input.workspace && request
+      ? turnAccess(toolDeps, input.workspace.session, input.workspace.desk, request)
+      : {}),
   })
   return {
     createConversation: (command) =>
@@ -290,11 +312,18 @@ export function createConversationService(input: ConversationServiceInput): Conv
     },
     runTurn: (command, emit) =>
       activeRuns.run(command.conversationId, (signal) =>
-        runAgentTurn(turnDeps(signal, emit), command),
+        runAgentTurn(turnDeps(signal, emit, command), command),
       ),
     retryRun: (command, emit) =>
       activeRuns.run(command.conversationId, (signal) =>
-        retryRun(turnDeps(signal, emit), command),
+        retryRun(
+          {
+            ...turnDeps(signal, emit),
+            retryPolicy: policy?.retryPolicy,
+            forRetry: policy ? (request) => turnDeps(signal, emit, request) : undefined,
+          },
+          command,
+        ),
       ),
     cancelRun: (command) => cancelRun({ activeRuns }, command),
     parseJobPosting: (command) =>
@@ -375,8 +404,8 @@ export async function resolveActiveProvider(deps: ResolveProviderDeps): Promise<
   const config = await deps.providerConfigs.findActive()
   if (config === null) return new UnconfiguredModelProvider()
   const apiKey = await deps.secrets.load(config.secretRef)
-  if (apiKey === null || apiKey === '') return new UnconfiguredModelProvider()
-  return createProviderFromConfig(config, apiKey, {
+  if (!apiKey && !isLocalProviderEndpoint(config.baseUrl)) return new UnconfiguredModelProvider()
+  return createProviderFromConfig(config, apiKey ?? '', {
     http: deps.http,
     maxOutputTokens: deps.maxOutputTokens,
     connectTimeoutMs: deps.connectTimeoutMs,

@@ -1,155 +1,97 @@
 /**
  * @file TopBar
- * @description The header of the conversation region: the session title with
- * inline rename, the model-service control, the delete entry and the two
- * switches for the right-hand panels.
- *
- * Constraints:
- * - The title belongs to the stored session; a draft shows the default title
- *   until the first message creates the row.
- * - Rename commits on Enter or blur and restores the stored title on Escape.
+ * @description Names the active session and exposes command search and layout
+ * actions. Only stored sessions can be renamed or removed. Layout changes go
+ * through the shell so dismissing the editor can respect unsaved changes.
  */
 
-import { useEffect, useRef, useState } from 'react'
-import { Dialog } from './components/Dialog'
-import { IconButton } from './components/IconButton'
-import { Tooltip } from './components/Tooltip'
+import { useState } from 'react'
+import { useInlineRename } from '../features/conversation/hooks'
 import { useConversationStore } from '../features/conversation/stores/conversationStore'
 import { useRunStore } from '../features/conversation/stores/runStore'
-import { ModelPicker } from '../features/conversation/ModelPicker'
 import { FeatureIcon } from '../features/conversation/icons'
 import { formatRelativeTime } from '../features/conversation/time'
+import { Dialog } from './components/Dialog'
+import { Icon } from './components/Icon'
+import { IconButton } from './components/IconButton'
+import { primaryModifierLabel } from './components/Kbd'
+import { Tooltip } from './components/Tooltip'
 import { useShellStore } from './stores/shellStore'
-import { useLayoutTier } from './useLayoutTier'
 
 export interface TopBarProps {
-  /** True when the sidebar is showing as icons only. */
   readonly collapsed: boolean
+  readonly focused?: boolean
+  readonly onCommands?: () => void
+  readonly onToggleFocus?: () => void
+  readonly onTogglePanel?: (panel: 'info' | 'resume') => void
 }
 
-export function TopBar({ collapsed }: TopBarProps) {
+function ConversationTitle({ title, onRename }: {
+  readonly title: string
+  readonly onRename: (next: string) => Promise<boolean>
+}) {
+  const { editing, draft, setDraft, titleRef, inputRef, onKeyDown, start, commit } = useInlineRename(title, onRename)
+  if (editing) {
+    return (
+      <input
+        ref={inputRef}
+        className="topbar-title-input"
+        aria-label="会话标题"
+        value={draft}
+        maxLength={60}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={() => { void commit() }}
+        onKeyDown={onKeyDown}
+      />
+    )
+  }
+  return (
+    <h1 className="topbar-title">
+      <button
+        type="button"
+        ref={titleRef}
+        className="topbar-title-button"
+        title="点击重命名会话"
+        onClick={start}
+      >
+        <span>{title}</span>
+        <Icon name="pen" size={13} />
+      </button>
+    </h1>
+  )
+}
+
+export function TopBar({ collapsed, focused, onCommands, onToggleFocus, onTogglePanel }: TopBarProps) {
   const rightPanel = useShellStore((state) => state.rightPanel)
-  const setRightPanel = useShellStore((state) => state.setRightPanel)
   const togglePanel = useShellStore((state) => state.togglePanel)
-  const tier = useLayoutTier()
-  const toggleSidebar = useShellStore((state) => state.toggleSidebar)
   const conversations = useConversationStore((state) => state.conversations)
   const activeId = useConversationStore((state) => state.activeId)
-  const draft = useConversationStore((state) => state.draft)
   const renameConversation = useConversationStore((state) => state.renameConversation)
   const removeConversation = useConversationStore((state) => state.removeConversation)
   const runStatus = useRunStore((state) => state.status)
-  const [editing, setEditing] = useState(false)
-  const [draftTitle, setDraftTitle] = useState('')
   const [confirmingDelete, setConfirmingDelete] = useState(false)
-  const titleInput = useRef<HTMLInputElement>(null)
-
-  const conversation = conversations.find((entry) => entry.id === activeId) ?? null
-  const title = conversation?.title ?? '新对话'
-  const note =
-    runStatus !== 'idle'
-      ? '正在生成'
-      : conversation === null || draft
-        ? '尚未开始'
-        : formatRelativeTime(conversation.updatedAt)
-
-  const infoVisible = rightPanel === 'info' || rightPanel === 'both'
-  const resumeVisible = rightPanel === 'resume' || rightPanel === 'both'
-  // The compact drawer shows one panel; composing both is a wide-window layout.
-  const selectPanel = (panel: 'info' | 'resume'): void => {
-    if (tier !== 'compact') {
-      togglePanel(panel)
-      return
-    }
-    setRightPanel(rightPanel === panel ? 'none' : panel)
-  }
-
-  useEffect(() => {
-    if (!editing) return
-    titleInput.current?.focus()
-    titleInput.current?.select()
-  }, [editing])
-
-  const beginRename = (): void => {
-    if (conversation === null) return
-    setDraftTitle(conversation.title)
-    setEditing(true)
-  }
-
-  const commitRename = (): void => {
-    if (!editing) return
-    setEditing(false)
-    const next = draftTitle.trim()
-    if (conversation === null || next === '' || next === conversation.title) return
-    void renameConversation(conversation.id, next)
-  }
+  const conversation = conversations.find((entry) => entry.id === activeId)
 
   return (
     <header className="topbar">
       <div className="topbar-leading">
-        {collapsed ? (
-          <IconButton icon="panel-left" label="展开侧边栏" size="small" onClick={toggleSidebar} />
-        ) : null}
-        {editing ? (
-          <input
-            ref={titleInput}
-            className="topbar-title-input"
-            aria-label="会话标题"
-            value={draftTitle}
-            maxLength={60}
-            onChange={(event) => setDraftTitle(event.target.value)}
-            onBlur={commitRename}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                event.preventDefault()
-                commitRename()
-                return
-              }
-              if (event.key === 'Escape') {
-                event.preventDefault()
-                setDraftTitle(title)
-                setEditing(false)
-              }
-            }}
-          />
+        <span className="topbar-path">{collapsed ? 'ReResume' : '工作台'}</span>
+        <FeatureIcon name="chevron-right" size={13} />
+        {focused || !conversation ? (
+          <h1 className="topbar-title">{focused ? '专注编辑' : '新对话'}</h1>
         ) : (
-          <h1 className="topbar-title">
-            {conversation === null ? (
-              title
-            ) : (
-              <button
-                type="button"
-                className="topbar-title-button"
-                title="点击重命名会话"
-                onClick={beginRename}
-              >
-                {title}
-              </button>
-            )}
-          </h1>
+          <ConversationTitle
+            key={conversation.id}
+            title={conversation.title}
+            onRename={(next) => renameConversation(conversation.id, next)}
+          />
         )}
-        <span className="topbar-note">{note}</span>
-      </div>
-      <div className="topbar-actions">
-        <ModelPicker />
-        <span className="topbar-divider" aria-hidden="true" />
-        <IconButton
-          icon="id-card"
-          label="简历信息面板"
-          pressed={infoVisible}
-          aria-controls="panel-dock"
-          aria-expanded={infoVisible}
-          onClick={() => selectPanel('info')}
-        />
-        <IconButton
-          icon="pen"
-          label="简历创作面板"
-          pressed={resumeVisible}
-          aria-controls="panel-dock"
-          aria-expanded={resumeVisible}
-          onClick={() => selectPanel('resume')}
-        />
-        {conversation === null ? null : (
+        {runStatus !== 'idle' ? (
+          <span className="topbar-progress">{runStatus === 'cancelling' ? '正在停止' : '正在生成'}</span>
+        ) : conversation && !focused ? (
+          <span className="topbar-note">{formatRelativeTime(conversation.updatedAt)}</span>
+        ) : null}
+        {!conversation || focused ? null : (
           <Tooltip label={runStatus === 'idle' ? '删除对话' : '停止生成后才能删除'} placement="bottom">
             <button
               type="button"
@@ -163,7 +105,48 @@ export function TopBar({ collapsed }: TopBarProps) {
           </Tooltip>
         )}
       </div>
-
+      <div className="topbar-actions">
+        {onCommands ? (
+          <button
+            type="button"
+            className="topbar-search"
+            aria-label={`打开命令面板 ${primaryModifierLabel()} Shift P`}
+            aria-haspopup="dialog"
+            aria-keyshortcuts="Control+Shift+P Meta+Shift+P"
+            onClick={onCommands}
+          >
+            <Icon name="search" />
+            命令面板
+            <kbd>{primaryModifierLabel()} Shift P</kbd>
+          </button>
+        ) : null}
+        <span className="topbar-divider" aria-hidden="true" />
+        {(['info', 'resume'] as const).map((panel) => {
+          const visible = rightPanel === panel || rightPanel === 'both'
+          return (
+            <IconButton
+              key={panel}
+              icon={panel === 'info' ? 'id-card' : 'pen'}
+              label={panel === 'info' ? '简历信息面板' : '简历创作面板'}
+              pressed={visible}
+              aria-controls="panel-dock"
+              aria-expanded={visible}
+              onClick={() => (onTogglePanel ?? togglePanel)(panel)}
+            />
+          )
+        })}
+        {onToggleFocus ? (
+          <button
+            type="button"
+            className="topbar-focus"
+            aria-pressed={focused}
+            onClick={onToggleFocus}
+          >
+            <Icon name={focused ? 'restore' : 'expand'} />
+            {focused ? '退出专注' : '专注编辑'}
+          </button>
+        ) : null}
+      </div>
       <Dialog
         open={confirmingDelete}
         title="删除这段对话？"
@@ -173,7 +156,7 @@ export function TopBar({ collapsed }: TopBarProps) {
         onClose={() => setConfirmingDelete(false)}
         onConfirm={() => {
           setConfirmingDelete(false)
-          if (conversation !== null) void removeConversation(conversation.id)
+          if (conversation) void removeConversation(conversation.id)
         }}
       >
         <p className="dialog-note">{conversation?.title}</p>

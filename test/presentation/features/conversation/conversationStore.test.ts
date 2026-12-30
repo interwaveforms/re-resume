@@ -29,6 +29,7 @@ import {
 import { InMemoryLastOpenedConversationStore } from '../../../../src/infrastructure/preview/inMemoryRepositories'
 import { DEFAULT_APP_SETTINGS } from '../../../../src/domain/settings/AppSettings'
 import { useConversationStore } from '../../../../src/presentation/features/conversation/stores/conversationStore'
+import { useWorkspacePanel } from '../../../../src/presentation/features/workspace/workspacePanel'
 import type { ConversationServices } from '../../../../src/presentation/features/conversation/stores/conversationStore'
 import { useRunStore } from '../../../../src/presentation/features/conversation/stores/runStore'
 import { useSettingsStore } from '../../../../src/presentation/app/stores/settingsStore'
@@ -318,7 +319,7 @@ describe('conversationStore send flow', () => {
     expect(useConversationStore.getState().composer.contexts).toEqual([])
   })
 
-  it('names the attached resume as the active resume of the turn', async () => {
+  it('keeps attached resumes read-only unless selected as the edit target', async () => {
     const harness = createHarness()
     harness.bed.model.enqueue({ chunks: [{ type: 'text', textDelta: '收到。' }] })
     await connect(harness)
@@ -336,11 +337,27 @@ describe('conversationStore send flow', () => {
     ).rows
     const runs = [...rows.values()]
     expect(runs).toHaveLength(1)
-    expect(runs[0]?.resumeId).toBe('resume-1')
+    expect(runs[0]?.resumeId).toBeNull()
     const user = useConversationStore.getState().messages[0]
     expect(useConversationStore.getState().contextsByMessage[user?.id ?? '']).toEqual([
       { kind: 'resume', refId: 'resume-1' },
     ])
+  })
+
+  it('preserves the explicit edit target while a different resume is attached', async () => {
+    const harness = createHarness()
+    harness.bed.model.enqueue({ chunks: [{ type: 'text', textDelta: '收到。' }] })
+    await connect(harness)
+    await flush()
+    const chat = useConversationStore.getState()
+    useWorkspacePanel.getState().choose(chat.activeId ?? 'new', { resume: asResumeId('resume-a') })
+    try {
+      await chat.sendMessage('对照乙修改甲', [{ kind: 'resume', refId: asResumeId('resume-b') }])
+      const rows = (harness.bed.runs as unknown as { rows: ReadonlyMap<string, { resumeId: string | null }> }).rows
+      expect([...rows.values()].map((run) => run.resumeId)).toEqual(['resume-a'])
+    } finally {
+      useWorkspacePanel.setState({ focuses: {} })
+    }
   })
 
   it('keeps the partial answer and records the cancellation', async () => {

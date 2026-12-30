@@ -201,6 +201,27 @@ describe('AnthropicProvider', () => {
     ])
   })
 
+  it('replays native tool ids, arguments and results in a call-only assistant round', async () => {
+    const http = scriptedHttpClient([{ events: [
+      event({ type: 'content_block_start', index: 1, content_block: { type: 'tool_use', name: 'search', id: 'toolu_1' } }),
+      event({ type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: '{"q":"a"}' } }),
+      event({ type: 'content_block_stop', index: 1 }), event({ type: 'message_stop' }),
+    ] }])
+    const client = provider(http)
+    const [call] = await collectChunks(client.stream(request(), []))
+    if (call?.type !== 'toolCall') throw new Error('Expected a tool call')
+    expect(call.callId).toBe('toolu_1')
+    await collectChunks(client.stream(request({ messages: [
+      ...request().messages,
+      { role: 'user', parts: [{ kind: 'toolResult', callId: call.callId, argsJson: call.argsJson, toolName: call.name, content: 'ok' }] },
+    ] }), []))
+    expect(http.lastBody().messages).toMatchObject([
+      { role: 'user' },
+      { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_1', name: 'search', input: { q: 'a' } }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: 'ok' }] },
+    ])
+  })
+
   it('reports an error event', async () => {
     const http = scriptedHttpClient([
       { events: [event({ type: 'error', error: { type: 'overloaded_error' } })] },

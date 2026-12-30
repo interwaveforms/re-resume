@@ -1,6 +1,6 @@
 /**
  * @file twoColumnSidebar
- * @description The only bundled two-column template: a 34% sidebar carries the
+ * @description The original two-column template: a 34% sidebar carries the
  * identity, skills, awards and job intent, while the body column carries
  * education, internships, projects and custom modules. The sidebar is filled
  * first in document order, which is what lets `layout()` know nothing about
@@ -37,7 +37,7 @@ export const twoColumnSidebar: TemplateDefinition = {
     columnGutter: 18,
   },
   defaults: {
-    appearance: appearanceFor('teal', 'accentBar', 12),
+    appearance: { ...appearanceFor('teal', 'accentBar', 12), graphics: 'line' },
     pageSetup: pageSetupFor(64, 2, { marginLeft: 56, marginTop: 56, marginBottom: 56 }),
   },
 }

@@ -171,6 +171,9 @@ import type {
 } from '../application/export/exportPdf'
 
 /** Build information shown in the about section. Every field is a fact about the running build. */
+import type { WorkspaceService } from './wiring/workspace'
+import type { EditionHistory } from '../application/resume/editionHistory'
+
 export interface AppInfo {
   readonly version: string
   /** 'development', 'production' or 'test'. */
@@ -334,6 +337,8 @@ export type { UpdateCanvasBlockTextInput }
 export interface ExportService {
   readonly preparePdfExport: (input: PreparePdfExportInput) => Promise<PdfExportPlan>
   readonly exportPdf: (input: ExportPdfInput) => Promise<ExportPdfOutput>
+  readonly exportDocx?: (input: ExportPdfInput) => Promise<ExportPdfOutput>
+  readonly retrieveOriginal?: (editionId: string) => Promise<string | null>
 }
 
 /**
@@ -343,6 +348,7 @@ export interface ExportService {
  * refusal; it hides which storage answers.
  */
 export interface ResumeService {
+  readonly history?: EditionHistory
   readonly listResumes: () => Promise<readonly Resume[]>
   readonly listTemplates: () => readonly TemplateDefinition[]
   readonly createResume: (input: CreateResumeInput) => Promise<CreateResumeOutput>
@@ -399,6 +405,7 @@ export interface ResumeService {
 }
 
 export interface CompositionRoot {
+  readonly workspace?: WorkspaceService
   readonly appInfo: AppInfo
   readonly settings: AppSettingsService
   /** Backup export, import, clear-all and the orphan attachment sweep. */

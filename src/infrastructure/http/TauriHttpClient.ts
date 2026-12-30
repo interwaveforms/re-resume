@@ -51,6 +51,8 @@ export interface OutboundStream {
   readonly status: number
   /** Response headers with lowercased names, as the vendor adapters read them. */
   readonly headers: Readonly<Record<string, string>>
+  /** Stop reading a rejected response without materializing its body. */
+  close?(): Promise<void>
   /** The response body as it arrives. */
   chunks(): AsyncIterable<Uint8Array>
   /**
@@ -95,6 +97,7 @@ class TauriHttpClient implements HttpClient {
     return {
       status: response.status,
       headers: readResponseHeaders(response),
+      close: async () => { await response.body?.cancel() },
       chunks: () => readBodyChunks(response),
       serverSentEvents: () => readServerSentEvents(readBodyChunks(response)),
     }
@@ -109,7 +112,9 @@ class TauriHttpClient implements HttpClient {
       headers: { ...request.headers },
       body: request.body,
       signal: request.signal,
-      connectTimeout: request.connectTimeoutMs,
+      connectTimeout: request.connectTimeoutMs ?? 15_000,
+      // A redirect must never forward authentication or resume data to another endpoint.
+      maxRedirections: 0,
     })
   }
 }
@@ -132,14 +137,23 @@ async function* readBodyChunks(response: Response): AsyncIterable<Uint8Array> {
     )
   }
   const reader = body.getReader()
+  let finished = false
   try {
     for (;;) {
       const { done, value } = await reader.read()
-      if (done) return
-      if (value !== undefined) yield value
+      if (done) {
+        finished = true
+        return
+      }
+      yield value
     }
   } finally {
-    reader.releaseLock()
+    try {
+      // A terminal SSE frame or a successful probe can precede the HTTP EOF.
+      if (!finished) await reader.cancel()
+    } finally {
+      reader.releaseLock()
+    }
   }
 }
 
@@ -152,21 +166,24 @@ async function* readBodyChunks(response: Response): AsyncIterable<Uint8Array> {
 export async function* readServerSentEvents(
   chunks: AsyncIterable<Uint8Array>,
 ): AsyncIterable<string> {
-  const decoder = new TextDecoder('utf-8')
+  const decoder = new TextDecoder('utf-8', { fatal: true })
   let pending = ''
+  let afterCR = false
   const dataLines: string[] = []
   for await (const chunk of chunks) {
-    pending += decoder.decode(chunk, { stream: true })
-    let lineEnd = pending.indexOf('\n')
-    while (lineEnd !== -1) {
-      const line = pending.slice(0, lineEnd).trim()
-      pending = pending.slice(lineEnd + 1)
+    const text = decoder.decode(chunk, { stream: true })
+    if (text === '') continue
+    // A CRLF delimiter may straddle two IPC reads. Preserve spaces in data fields.
+    const lines = (afterCR && text.startsWith('\n') ? text.slice(1) : text).split(/\r\n|[\r\n]/u)
+    afterCR = text.endsWith('\r')
+    lines[0] = pending + (lines[0] ?? '')
+    pending = lines.pop() ?? ''
+    for (const line of lines) {
       const dispatched = dispatchServerSentEventLine(line, dataLines)
       if (dispatched !== null) yield dispatched
-      lineEnd = pending.indexOf('\n')
     }
   }
-  const trailing = pending.trim()
+  const trailing = pending + decoder.decode()
   if (trailing !== '') {
     const dispatched = dispatchServerSentEventLine(trailing, dataLines)
     if (dispatched !== null) yield dispatched

@@ -12,6 +12,7 @@
  */
 
 import { memo } from 'react'
+import { ResumeMark } from '../../app/components/Icon'
 import { Tooltip } from '../../app/components/Tooltip'
 import { showToast } from '../../app/stores/toastStore'
 import type { Attachment } from '../../../domain/conversation/Attachment'
@@ -25,6 +26,7 @@ import type { TokenUsage } from './stores/runStore'
 import { FeatureIcon } from './icons'
 import { Markdown } from './Markdown'
 import { useStreamingText } from './hooks'
+import { useRunStore } from './stores/runStore'
 
 export interface MessageItemProps {
   readonly message: Message
@@ -51,25 +53,20 @@ async function copyMessage(markdown: string): Promise<void> {
 
 function StreamingAnswer() {
   const text = useStreamingText()
+  if (text === '') return null
   return (
     <div className="message-answer message-answer-streaming">
-      {text === '' ? (
-        <span className="stream-placeholder">正在生成…</span>
-      ) : (
-        <>
-          <Markdown markdown={text} />
-          <span className="stream-cursor" aria-hidden="true" />
-        </>
-      )}
+      <Markdown markdown={text} />
     </div>
   )
 }
 
 function StreamingStatus() {
+  const cancelling = useRunStore((state) => state.status === 'cancelling')
   return (
-    <p className="message-status">
+    <p className="message-status" data-stopping={cancelling || undefined}>
       <span className="message-status-dot" aria-hidden="true" />
-      正在生成回答
+      {cancelling ? '正在停止生成' : '正在生成回答'}
     </p>
   )
 }
@@ -174,7 +171,7 @@ function AssistantMessage({
       data-message-id={message.id}
     >
       <div className="message-role" aria-hidden="true">
-        <span className="message-avatar">R</span>
+        <ResumeMark size={26} />
       </div>
       <div className="message-main">
         {streaming ? (

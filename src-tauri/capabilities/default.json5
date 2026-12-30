@@ -53,10 +53,18 @@
     {
       "identifier": "http:default",
       "allow": [
-        // AnthropicProvider appends /v1/messages to its base URL.
-        { "url": "https://api.anthropic.com/v1/*" },
-        // OpenAiCompatibleProvider appends /chat/completions to its base URL.
-        { "url": "https://api.openai.com/v1/*" },
+        // Keep the preset list and these exact conversation paths in sync.
+        { "url": "https://api.anthropic.com/v1/messages" },
+        { "url": "https://api.openai.com/v1/chat/completions" },
+        { "url": "https://api.deepseek.com/chat/completions" },
+        { "url": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions" },
+        // Local servers only expose chat through a fixed loopback port.
+        { "url": "http://127.0.0.1:11434/v1/chat/completions" },
+        { "url": "http://127.0.0.1:1234/v1/chat/completions" },
+        { "url": "http://127.0.0.1:8080/v1/chat/completions" },
+        { "url": "http://localhost:11434/v1/chat/completions" },
+        { "url": "http://localhost:1234/v1/chat/completions" },
+        { "url": "http://localhost:8080/v1/chat/completions" },
       ],
     },
     // The permitted origins are application configuration, so the list names

@@ -31,7 +31,14 @@ import { describeBootFailure } from './errorMessages'
 import { useSettingsStore } from './stores/settingsStore'
 import { useShellStore } from './stores/shellStore'
 
+interface ProviderVault {
+  readonly unlocked: boolean
+  /** Keep the password only when Stronghold accepted the requested operation. */
+  readonly withPassword: (password: string, action: () => Promise<unknown>) => Promise<void>
+}
+
 interface ServicesContextValue {
+  readonly vault: ProviderVault
   readonly root: CompositionRoot
   /** Rebuilds the root after a failed rebuild, keeping the current one serving. */
   readonly rebuild: () => void
@@ -73,6 +80,23 @@ export function ApplicationServicesProvider({
   // a submitted password may start a boot.
   const [submittedPassword, setSubmittedPassword] = useState('')
   const [passwordInput, setPasswordInput] = useState('')
+  const [sessionKeys] = useState(() => new Map<string, string>())
+  const protectedPassword = useRef('')
+  const [unlocked, setUnlocked] = useState(false)
+  const withPassword = useCallback(async (password: string, action: () => Promise<unknown>) => {
+    if (protectedPassword.current || !password.trim()) {
+      await action()
+      return
+    }
+    protectedPassword.current = password
+    try {
+      await action()
+      setUnlocked(true)
+    } catch (failure) {
+      protectedPassword.current = ''
+      throw failure
+    }
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -82,7 +106,10 @@ export function ApplicationServicesProvider({
         const snapshotPath = await resolveSnapshotPath()
         const root = await createRoot({
           databaseConnectionString: DATABASE_CONNECTION_STRING,
-          stronghold: { snapshotPath, password: submittedPassword },
+          stronghold: {
+            snapshotPath, password: submittedPassword, sessionKeys,
+            protectedPassword: () => protectedPassword.current,
+          },
         })
         if (cancelled) {
           void root.shutdown()
@@ -122,7 +149,7 @@ export function ApplicationServicesProvider({
     return () => {
       cancelled = true
     }
-  }, [createRoot, resolveSnapshotPath, attempt, submittedPassword])
+  }, [createRoot, resolveSnapshotPath, attempt, submittedPassword, sessionKeys])
 
   // The root that was serving when the provider unmounted. A rebuild in
   // progress renders the boot screen, but that is not an unmount: the serving
@@ -132,9 +159,11 @@ export function ApplicationServicesProvider({
     return () => {
       const root = serving.current
       serving.current = null
+      sessionKeys.clear()
+      protectedPassword.current = ''
       if (root !== null) void root.shutdown()
     }
-  }, [])
+  }, [sessionKeys])
 
   const activeRoot = boot.status === 'ready' ? boot.root : null
 
@@ -144,8 +173,8 @@ export function ApplicationServicesProvider({
   }, [])
 
   const value = useMemo<ServicesContextValue | null>(
-    () => (activeRoot === null ? null : { root: activeRoot, rebuild }),
-    [activeRoot, rebuild],
+    () => (activeRoot === null ? null : { root: activeRoot, rebuild, vault: { unlocked, withPassword } }),
+    [activeRoot, rebuild, unlocked, withPassword],
   )
 
   if (boot.status === 'booting') {
@@ -181,7 +210,7 @@ export function ApplicationServicesProvider({
   }
 
   return (
-    <ServicesContext.Provider value={value}>
+    <ServicesContext.Provider key={activeRoot?.workspace?.session.id} value={value}>
       {boot.rebuildError === null ? null : (
         <div className="rebuild-banner" role="status">
           <Notice
@@ -260,6 +289,13 @@ export function useServices(): CompositionRoot {
     throw new Error('useServices must be called inside ApplicationServicesProvider.')
   }
   return value.root
+}
+
+/** Settings can unlock a provider vault without ever reading its password. */
+export function useProviderVault(): ProviderVault {
+  const value = useContext(ServicesContext)
+  if (value === null) throw new Error('useProviderVault requires ApplicationServicesProvider.')
+  return value.vault
 }
 
 /** Runs a rebuild that failed, for the banner that reports it. */
